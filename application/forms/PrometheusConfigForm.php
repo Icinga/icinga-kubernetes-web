@@ -5,15 +5,26 @@
 namespace Icinga\Module\Kubernetes\Forms;
 
 use Icinga\Module\Kubernetes\Common\Database;
+use Icinga\Module\Kubernetes\Common\PrometheusAuthMethod;
 use Icinga\Module\Kubernetes\Model\Cluster;
 use Icinga\Module\Kubernetes\Model\Config as KConfig;
 use Icinga\Module\Kubernetes\Web\Widget\ClusterForm;
+use ipl\Html\FormElement\PasswordElement;
 use ipl\Stdlib\Filter;
+use ipl\Web\Common\CalloutType;
 use ipl\Web\Compat\CompatForm;
+use ipl\Web\Compat\DisplayFormElement;
+use ipl\Web\Widget\Callout;
 use Ramsey\Uuid\Uuid;
 
 class PrometheusConfigForm extends CompatForm
 {
+    /** @var string Name of the form-only element that selects the authentication method */
+    protected const AUTH_METHOD = 'auth_method';
+
+    /** @var PrometheusAuthMethod The effective authentication method, set during assembly */
+    protected PrometheusAuthMethod $authMethod = PrometheusAuthMethod::None;
+
     public function getClusterUuid(): string
     {
         return $this->getPopulatedValue('cluster_uuid') ??
@@ -28,7 +39,9 @@ class PrometheusConfigForm extends CompatForm
                 KConfig::PROMETHEUS_URL,
                 KConfig::PROMETHEUS_INSECURE,
                 KConfig::PROMETHEUS_USERNAME,
-                KConfig::PROMETHEUS_PASSWORD
+                KConfig::PROMETHEUS_PASSWORD,
+                KConfig::PROMETHEUS_TOKEN,
+                KConfig::PROMETHEUS_TOKEN_FILE
             ]))
             ->filter(Filter::equal('cluster_uuid', $clusterUuid));
 
@@ -46,7 +59,10 @@ class PrometheusConfigForm extends CompatForm
         return array_reduce(
             array_map(
                 fn($element) => $element->getAttributes()->get('disabled')->getValue(),
-                array_filter($this->getElements(), fn($element) => ! $element->isIgnored())
+                array_filter(
+                    $this->getElements(),
+                    fn($element) => ! $element->isIgnored() || $element->getName() === static::AUTH_METHOD,
+                ),
             ),
             fn(bool $carry, bool $item) => $carry && $item,
             true
@@ -62,7 +78,55 @@ class PrometheusConfigForm extends CompatForm
     {
         $values = parent::getValues();
 
-        return array_combine(array_map([KConfig::class, 'transformKeyForDb'], array_keys($values)), $values);
+        // Clear the settings of the other methods, as the daemon prefers
+        // username and password over a token if both are stored.
+        $unused = match ($this->authMethod) {
+            PrometheusAuthMethod::None   => [
+                KConfig::PROMETHEUS_USERNAME,
+                KConfig::PROMETHEUS_PASSWORD,
+                KConfig::PROMETHEUS_TOKEN
+            ],
+            PrometheusAuthMethod::Basic  => [KConfig::PROMETHEUS_TOKEN],
+            PrometheusAuthMethod::Bearer => [KConfig::PROMETHEUS_USERNAME, KConfig::PROMETHEUS_PASSWORD],
+        };
+
+        foreach ($unused as $key) {
+            $values[KConfig::transformKeyForForm($key)] = null;
+        }
+
+        return array_combine(array_map(KConfig::transformKeyForDb(...), array_keys($values)), $values);
+    }
+
+    /**
+     * Keep the stored secret of a password element that is submitted untouched
+     *
+     * The element renders a dummy instead of a stored secret and, if the dummy is
+     * submitted, falls back to its previous value candidate. A value from the element
+     * options is not a candidate, so the stored secret is put before the submitted ones.
+     *
+     * @param string $key Config key of the password element
+     * @param array<string, KConfig> $kconfig Stored config of the cluster, indexed by key
+     *
+     * @return void
+     */
+    protected function keepStoredSecret(string $key, array $kconfig): void
+    {
+        if (! isset($kconfig[$key])) {
+            return;
+        }
+
+        $element = $this->getElement(KConfig::transformKeyForForm($key));
+        if ($element instanceof PasswordElement) {
+            // Without a submitted value, pretend the dummy was submitted, so it is
+            // rendered after an autosubmit too and resolves to the stored secret.
+            $candidates = $element->getValueCandidates();
+            if (empty($candidates)) {
+                $element->setValue(PasswordElement::DUMMYPASSWORD);
+                $candidates = [PasswordElement::DUMMYPASSWORD];
+            }
+
+            $element->setValueCandidates([$kconfig[$key]->value, ...$candidates]);
+        }
     }
 
     protected function assemble(): void
@@ -72,10 +136,12 @@ class PrometheusConfigForm extends CompatForm
 
         if ($clusterUuid !== $this->getPopulatedValue('old_cluster_uuid', $clusterUuid)) {
             $this->clearPopulatedValue('old_cluster_uuid');
+            $this->clearPopulatedValue(static::AUTH_METHOD);
             $this->clearPopulatedValue('prometheus_url');
             $this->clearPopulatedValue('prometheus_insecure');
             $this->clearPopulatedValue('prometheus_username');
             $this->clearPopulatedValue('prometheus_password');
+            $this->clearPopulatedValue('prometheus_token');
         }
 
         $this->addElement('hidden', 'old_cluster_uuid', ['value' => $clusterUuid, 'ignore' => true]);
@@ -119,27 +185,107 @@ class PrometheusConfigForm extends CompatForm
             ]
         );
 
-        $this->addElement(
-            'text',
-            KConfig::transformKeyForForm(KConfig::PROMETHEUS_USERNAME),
-            [
-                'label'    => $this->translate('Username'),
-                'value'    => $kconfig[KConfig::PROMETHEUS_USERNAME]->value ?? null,
-                'disabled' => $kconfig[KConfig::PROMETHEUS_USERNAME]->locked ?? false,
-                'ignore'   => $kconfig[KConfig::PROMETHEUS_USERNAME]->locked ?? false,
-            ]
-        );
+        $usernameLocked = $kconfig[KConfig::PROMETHEUS_USERNAME]->locked ?? false;
+        $passwordLocked = $kconfig[KConfig::PROMETHEUS_PASSWORD]->locked ?? false;
+        $tokenLocked = $kconfig[KConfig::PROMETHEUS_TOKEN]->locked ?? false;
+        $tokenFileLocked = $kconfig[KConfig::PROMETHEUS_TOKEN_FILE]->locked ?? false;
+        // Authentication settings from the daemon configuration also fix the method.
+        $authMethodLocked = $usernameLocked || $tokenLocked || $tokenFileLocked;
+
+        // Locked rows come first: the daemon removes only locked rows, so a leftover
+        // unlocked row of another method must not override them.
+        $storedAuthMethod = match (true) {
+            $usernameLocked                               => PrometheusAuthMethod::Basic,
+            $tokenLocked || $tokenFileLocked              => PrometheusAuthMethod::Bearer,
+            isset($kconfig[KConfig::PROMETHEUS_USERNAME]) => PrometheusAuthMethod::Basic,
+            isset($kconfig[KConfig::PROMETHEUS_TOKEN])    => PrometheusAuthMethod::Bearer,
+            default                                       => PrometheusAuthMethod::None,
+        };
 
         $this->addElement(
-            'password',
-            KConfig::transformKeyForForm(KConfig::PROMETHEUS_PASSWORD),
+            'select',
+            static::AUTH_METHOD,
             [
-                'label'    => $this->translate('Password'),
-                'value'    => $kconfig[KConfig::PROMETHEUS_PASSWORD]->value ?? null,
-                'disabled' => $kconfig[KConfig::PROMETHEUS_PASSWORD]->locked ?? false,
-                'ignore'   => $kconfig[KConfig::PROMETHEUS_PASSWORD]->locked ?? false,
-            ]
+                'label'    => $this->translate('Authentication'),
+                'class'    => 'autosubmit',
+                'options'  => [
+                    PrometheusAuthMethod::None->value   => $this->translate('None'),
+                    PrometheusAuthMethod::Basic->value  => $this->translate('Username and Password'),
+                    PrometheusAuthMethod::Bearer->value => $this->translate('Bearer Token'),
+                ],
+                'value'    => $storedAuthMethod->value,
+                // Not disabledOptions, as the validator rejects the value of a disabled option.
+                'disabled' => $authMethodLocked,
+                'ignore'   => true,
+            ],
         );
+
+        // Browsers do not submit disabled elements, so a value sent anyway is forged.
+        if ($authMethodLocked) {
+            $this->authMethod = $storedAuthMethod;
+        } else {
+            $authMethod = $this->getValue(static::AUTH_METHOD);
+            // An unknown value shows no authentication fields, and the select's validator rejects it on submit.
+            $this->authMethod = is_string($authMethod)
+                ? PrometheusAuthMethod::tryFrom($authMethod) ?? PrometheusAuthMethod::None
+                : PrometheusAuthMethod::None;
+        }
+
+        if ($this->authMethod === PrometheusAuthMethod::Basic) {
+            $this->addElement(
+                'text',
+                KConfig::transformKeyForForm(KConfig::PROMETHEUS_USERNAME),
+                [
+                    'label'    => $this->translate('Username'),
+                    'value'    => $kconfig[KConfig::PROMETHEUS_USERNAME]->value ?? null,
+                    'required' => ! $usernameLocked,
+                    'disabled' => $usernameLocked,
+                    'ignore'   => $usernameLocked,
+                ],
+            );
+
+            // Value is set by keepStoredSecret().
+            $this->addElement(
+                'password',
+                KConfig::transformKeyForForm(KConfig::PROMETHEUS_PASSWORD),
+                [
+                    'label'    => $this->translate('Password'),
+                    'required' => ! $passwordLocked,
+                    'disabled' => $passwordLocked,
+                    'ignore'   => $passwordLocked,
+                ],
+            );
+            $this->keepStoredSecret(KConfig::PROMETHEUS_PASSWORD, $kconfig);
+        } elseif ($this->authMethod === PrometheusAuthMethod::Bearer) {
+            // The daemon only honors a token file from its own configuration, since
+            // one set here could send any file the daemon can read to a Prometheus
+            // URL of the editor's choice.
+            if ($tokenFileLocked) {
+                $this->addHtml(new DisplayFormElement(new Callout(CalloutType::Info, $this->translate(
+                    'A token file is set via "token_file" in the Prometheus section of the daemon configuration.',
+                ))));
+            } else {
+                // Value is set by keepStoredSecret().
+                $this->addElement(
+                    'password',
+                    KConfig::transformKeyForForm(KConfig::PROMETHEUS_TOKEN),
+                    [
+                        'label'    => $this->translate('Bearer Token'),
+                        'required' => ! $tokenLocked,
+                        'disabled' => $tokenLocked,
+                        'ignore'   => $tokenLocked,
+                    ],
+                );
+                $this->keepStoredSecret(KConfig::PROMETHEUS_TOKEN, $kconfig);
+
+                if (! $authMethodLocked) {
+                    $this->addHtml(new DisplayFormElement(new Callout(CalloutType::Info, $this->translate(
+                        'To read the bearer token from a file, such as a Kubernetes service account token,'
+                        . ' set "token_file" in the Prometheus section of the daemon configuration.',
+                    ))));
+                }
+            }
+        }
 
         $this->addElement(
             'submit',
