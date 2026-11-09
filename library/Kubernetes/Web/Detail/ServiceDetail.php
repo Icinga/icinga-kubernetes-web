@@ -114,6 +114,7 @@ class ServiceDetail extends BaseHtmlElement
             $pods = Pod::on(Database::connection())
                 ->with(['node'])
                 ->filter(Filter::all(
+                    Filter::equal('pod.cluster_uuid', $this->service->cluster_uuid),
                     Filter::equal('pod.namespace', $this->service->namespace)
                 ));
 
