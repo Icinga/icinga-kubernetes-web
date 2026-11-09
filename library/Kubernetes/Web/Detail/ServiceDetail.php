@@ -11,7 +11,6 @@ use Icinga\Module\Kubernetes\Common\Icons;
 use Icinga\Module\Kubernetes\Common\ResourceDetails;
 use Icinga\Module\Kubernetes\Common\ViewMode;
 use Icinga\Module\Kubernetes\Model\Endpoint;
-use Icinga\Module\Kubernetes\Model\EndpointSlice;
 use Icinga\Module\Kubernetes\Model\Pod;
 use Icinga\Module\Kubernetes\Model\Service;
 use Icinga\Module\Kubernetes\Model\ServicePort;
@@ -93,15 +92,19 @@ class ServiceDetail extends BaseHtmlElement
             new PortTable($this->service->port, (new ServicePort())->getColumnDefinitions())
         );
 
-        $endpointSlices = EndpointSlice::on(Database::connection())
+        // A service can have several endpoint slices, which reference it by name only.
+        $endpoints = Endpoint::on(Database::connection())
             ->filter(
                 Filter::all(
-                    Filter::equal('endpoint_slice.label.name', 'kubernetes.io/service-name'),
-                    Filter::equal('endpoint_slice.label.value', $this->service->name)
+                    Filter::equal('endpoint.endpoint_slice.cluster_uuid', $this->service->cluster_uuid),
+                    Filter::equal('endpoint.endpoint_slice.namespace', $this->service->namespace),
+                    Filter::equal('endpoint.endpoint_slice.label.name', 'kubernetes.io/service-name'),
+                    Filter::equal('endpoint.endpoint_slice.label.value', $this->service->name)
                 )
-            )->first();
-        if ($endpointSlices !== null) {
-            $this->addHtml(new EndpointTable($endpointSlices->endpoint, (new Endpoint())->getColumnDefinitions()));
+            )
+            ->execute();
+        if ($endpoints->valid()) {
+            $this->addHtml(new EndpointTable($endpoints, (new Endpoint())->getColumnDefinitions()));
         }
 
         $this->addHtml(new ServiceEnvironment($this->service));
