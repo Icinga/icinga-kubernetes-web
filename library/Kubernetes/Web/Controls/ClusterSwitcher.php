@@ -24,13 +24,32 @@ class ClusterSwitcher extends Form
 
     protected $method = 'GET';
 
+    /** @var ?array<string, string> Clusters as UUID-label pairs, loaded on first use */
+    protected ?array $clusters = null;
+
+    /**
+     * Get whether there is more than one cluster to choose from
+     *
+     * @return bool
+     */
+    public function hasMultipleClusters(): bool
+    {
+        return count($this->getClusters()) > 1;
+    }
+
     /**
      * Get the selected cluster UUID, or null for all clusters
+     *
+     * The selection is ignored if there is nothing to choose from, as the switcher isn't shown then.
      *
      * @return ?string
      */
     public function getClusterUuid(): ?string
     {
+        if (! $this->hasMultipleClusters()) {
+            return null;
+        }
+
         $uuid = $this->getPopulatedValue(static::DEFAULT_CLUSTER_PARAM);
 
         return is_string($uuid) && Uuid::isValid($uuid) ? $uuid : null;
@@ -42,7 +61,7 @@ class ClusterSwitcher extends Form
             'class'   => 'autosubmit',
             'label'   => $this->translate('Cluster'),
             'options' => [static::ALL_CLUSTERS => $this->translate('All clusters')]
-                + static::fetchClusters(),
+                + $this->getClusters(),
             'value'   => $this->getClusterUuid() ?? static::ALL_CLUSTERS,
         ]);
 
@@ -50,5 +69,15 @@ class ClusterSwitcher extends Form
         $select = $this->getElement(static::DEFAULT_CLUSTER_PARAM);
         (new DivDecorator())->decorate($select);
         $select->prependWrapper(HtmlElement::create('div', ['class' => 'icinga-controls']));
+    }
+
+    /**
+     * Get the clusters as UUID-label pairs
+     *
+     * @return array<string, string>
+     */
+    protected function getClusters(): array
+    {
+        return $this->clusters ??= static::fetchClusters();
     }
 }
