@@ -674,7 +674,7 @@ class NotificationsConfigTest extends TestCase
         $service = $this->service();
         $service->expects(self::never())->method('getSource');
         $service->save(static::CLUSTER, [
-            Config::NOTIFICATIONS_URL            => static::HTTP_URL . '/' . str_repeat('é', 255),
+            Config::NOTIFICATIONS_URL            => static::HTTP_URL . "/\xE9" . str_repeat('a', 255),
             Config::NOTIFICATIONS_ICINGAWEB2_URL => 'https://example.com/icingaweb2',
         ]);
 
@@ -693,7 +693,7 @@ class NotificationsConfigTest extends TestCase
 
         $service->save(static::CLUSTER, [
             Config::NOTIFICATIONS_URL            => static::HTTP_URL,
-            Config::NOTIFICATIONS_ICINGAWEB2_URL => 'https://web.example/' . str_repeat('é', 255),
+            Config::NOTIFICATIONS_ICINGAWEB2_URL => "https://web.example/\xE9" . str_repeat('a', 255),
         ]);
 
         self::assertSame(static::HTTP_URL, $this->getSetting(Config::NOTIFICATIONS_URL));
@@ -701,20 +701,39 @@ class NotificationsConfigTest extends TestCase
     }
 
     /**
-     * @return array<string, array{string, string}>
+     * @return array<string, array{string, string, string}>
      */
-    public static function overlongUrlFields(): array
+    public static function invalidStorageUrls(): array
     {
         return [
-            'Notifications URL' => [Config::NOTIFICATIONS_URL, 'Icinga Notifications URL'],
-            'Icinga Web URL'    => [Config::NOTIFICATIONS_ICINGAWEB2_URL, 'Icinga Web URL'],
+            'Overlong Notifications URL' => [
+                Config::NOTIFICATIONS_URL,
+                'https://notifications.example/' . str_repeat('é', 226),
+                'Shorten the Icinga Notifications URL to 255 characters or fewer.',
+            ],
+            'Overlong Icinga Web URL' => [
+                Config::NOTIFICATIONS_ICINGAWEB2_URL,
+                'https://web.example/' . str_repeat('é', 236),
+                'Shorten the Icinga Web URL to 255 characters or fewer.',
+            ],
+            'Invalid UTF-8 in Notifications URL' => [
+                Config::NOTIFICATIONS_URL,
+                "https://notifications.example/caf\xE9",
+                'Enter the Icinga Notifications URL using valid UTF-8 characters or percent-encoding.',
+            ],
+            'Invalid UTF-8 in Icinga Web URL' => [
+                Config::NOTIFICATIONS_ICINGAWEB2_URL,
+                "https://web.example/caf\xE9",
+                'Enter the Icinga Web URL using valid UTF-8 characters or percent-encoding.',
+            ],
         ];
     }
 
-    #[DataProvider('overlongUrlFields')]
-    public function testOverlongWritableUrlLeavesOriginalSettingsAndSourcesUntouched(
+    #[DataProvider('invalidStorageUrls')]
+    public function testInvalidWritableUrlLeavesOriginalSettingsAndSourcesUntouched(
         string $key,
-        string $label,
+        string $url,
+        string $expectedMessage,
     ): void {
         $original = [
             Config::NOTIFICATIONS_URL            => 'http://old-notifications.example',
@@ -729,14 +748,13 @@ class NotificationsConfigTest extends TestCase
             Config::NOTIFICATIONS_URL            => static::HTTP_URL,
             Config::NOTIFICATIONS_ICINGAWEB2_URL => 'https://web.example',
         ];
-        $prefix = $values[$key] . '/';
-        $values[$key] = $prefix . str_repeat('é', 256 - strlen($prefix));
+        $values[$key] = $url;
 
         try {
             $service->save(static::CLUSTER, $values);
-            self::fail('Expected the overlong URL to be rejected before making changes');
+            self::fail('Expected the invalid URL to be rejected before making changes');
         } catch (RuntimeException $e) {
-            self::assertSame("Shorten the $label to 255 characters or fewer.", $e->getMessage());
+            self::assertSame($expectedMessage, $e->getMessage());
         }
 
         self::assertSame($original, $this->settings);

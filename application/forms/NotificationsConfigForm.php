@@ -311,11 +311,9 @@ class NotificationsConfigForm extends CompatForm
                         return false;
                     }
 
-                    if (! KConfig::valueFits($value)) {
-                        $validator->addMessage(sprintf(
-                            $this->translate('Shorten the Icinga Notifications URL to %d characters or fewer.'),
-                            KConfig::MAX_VALUE_LENGTH,
-                        ));
+                    $error = NotificationsUrl::getStorageError($value, $this->translate('Icinga Notifications URL'));
+                    if ($error !== null) {
+                        $validator->addMessage($error);
 
                         return false;
                     }
@@ -381,11 +379,9 @@ class NotificationsConfigForm extends CompatForm
                         return false;
                     }
 
-                    if (! KConfig::valueFits($value)) {
-                        $validator->addMessage(sprintf(
-                            $this->translate('Shorten the Icinga Web URL to %d characters or fewer.'),
-                            KConfig::MAX_VALUE_LENGTH,
-                        ));
+                    $error = NotificationsUrl::getStorageError($value, $this->translate('Icinga Web URL'));
+                    if ($error !== null) {
+                        $validator->addMessage($error);
 
                         return false;
                     }

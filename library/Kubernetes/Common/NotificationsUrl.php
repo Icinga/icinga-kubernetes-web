@@ -5,6 +5,7 @@
 namespace Icinga\Module\Kubernetes\Common;
 
 use Icinga\Module\Kubernetes\Model\Config;
+use ipl\I18n\StaticTranslator;
 
 /**
  * Supported Notifications URL formats
@@ -95,5 +96,34 @@ class NotificationsUrl
     {
         return $url === '' || static::isWeb($url)
             || (strlen($url) <= static::MAX_UNIX_URL_LENGTH && static::isUnix($url));
+    }
+
+    /**
+     * Get an error when the URL cannot be stored in the UTF-8 configuration column
+     *
+     * @param string $url
+     * @param string $label Translated URL field label
+     *
+     * @return ?string Null when the URL can be stored
+     */
+    public static function getStorageError(string $url, string $label): ?string
+    {
+        $translator = StaticTranslator::$instance;
+        if (! mb_check_encoding($url, 'UTF-8')) {
+            return sprintf(
+                $translator->translate('Enter the %s using valid UTF-8 characters or percent-encoding.'),
+                $label,
+            );
+        }
+
+        if (mb_strlen($url, 'UTF-8') > Config::MAX_VALUE_LENGTH) {
+            return sprintf(
+                $translator->translate('Shorten the %s to %d characters or fewer.'),
+                $label,
+                Config::MAX_VALUE_LENGTH,
+            );
+        }
+
+        return null;
     }
 }

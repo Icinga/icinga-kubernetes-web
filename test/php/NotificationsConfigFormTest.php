@@ -182,6 +182,25 @@ class NotificationsConfigFormTest extends TestCase
         );
     }
 
+    #[DataProvider('urlFields')]
+    public function testWritableUrlRejectsMalformedUtf8(string $field, string $label): void
+    {
+        $discovery = new NotificationsDiscovery(null, null);
+        $request = $this->request($discovery, submit: true, url: 'https://notifications.example');
+        $body = array_replace($request->getParsedBody(), [
+            'use_discovered_socket' => 'n',
+            $field                 => "https://example.com/caf\xE9",
+        ]);
+        $form = $this->form($discovery);
+        $form->handleRequest($request->withParsedBody($body));
+
+        self::assertFalse($form->isValid());
+        self::assertContains(
+            "Enter the $label using valid UTF-8 characters or percent-encoding.",
+            $form->getElement($field)->getMessages(),
+        );
+    }
+
     /**
      * @return array<string, array{string, string, string, string}>
      */
@@ -217,7 +236,7 @@ class NotificationsConfigFormTest extends TestCase
         $lockedField = NotificationsConfigForm::transformKeyForForm($lockedKey);
         $writableField = NotificationsConfigForm::transformKeyForForm($writableKey);
         $request = $this->request($discovery, submit: true);
-        $staleValue = 'https://stale.example/' . str_repeat('a', 255);
+        $staleValue = "https://stale.example/\xE9" . str_repeat('a', 255);
         $submittedValues = null;
         $form->on(NotificationsConfigForm::ON_SUBMIT, function (NotificationsConfigForm $form) use (
             &$submittedValues,
@@ -244,6 +263,13 @@ class NotificationsConfigFormTest extends TestCase
         self::assertStringNotContainsString($staleValue, $html);
     }
 
+    /**
+     * @param NotificationsDiscovery $discovery
+     * @param bool $sourceApiAvailable
+     * @param array<string, Config> $config
+     *
+     * @return NotificationsConfigForm
+     */
     protected function form(
         NotificationsDiscovery $discovery,
         bool $sourceApiAvailable = true,

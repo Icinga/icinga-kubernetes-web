@@ -40,18 +40,6 @@ class Config extends Model
 
     public const PROMETHEUS_PASSWORD = 'prometheus.password';
 
-    /**
-     * Check whether a value fits the configuration column
-     *
-     * @param string $value UTF-8 configuration value
-     *
-     * @return bool
-     */
-    public static function valueFits(string $value): bool
-    {
-        return mb_strlen($value, 'UTF-8') <= static::MAX_VALUE_LENGTH;
-    }
-
     public static function transformKeyForForm(string $key): string
     {
         return strtr($key, ['notifications.' => 'notifications_', 'prometheus.' => 'prometheus_']);
