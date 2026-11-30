@@ -84,6 +84,7 @@ class ConfigController extends Controller
                     $form->getDiscoveryConfirmation(),
                     $form->getConfirmedHttpUsername(),
                     $form->getHttpPasswordRotationUsername(),
+                    formLockedUrlKeys: $form->getLockedUrlKeys(),
                 );
 
                 Notification::success($this->translate(

@@ -18,6 +18,9 @@ final readonly class PendingHttpSource
      * @param string $storedUrl URL stored during staging, or an empty string when the URL is absent
      * @param string $sourceName Name to assign to the source
      * @param string $httpUrl Validated HTTP URL to activate
+     * @param ?string $webUrl Authorized Icinga Web URL update. An empty string clears the setting.
+     *   Null leaves it unchanged.
+     * @param ?string $storedWebUrl Icinga Web URL during staging, or null when absent
      */
     public function __construct(
         public string $storedUsername,
@@ -26,6 +29,8 @@ final readonly class PendingHttpSource
         public string $storedUrl,
         public string $sourceName,
         public string $httpUrl,
+        public ?string $webUrl,
+        public ?string $storedWebUrl,
     ) {
     }
 }

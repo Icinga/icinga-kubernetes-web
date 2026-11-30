@@ -12,8 +12,6 @@ use RuntimeException;
 
 /**
  * Cluster configuration and Notifications source provisioning
- *
- * @phpstan-type SettingsRows array<string, object{key: string, value: string, locked: 'n'|'y'}>
  */
 class NotificationsConfig
 {
@@ -41,6 +39,8 @@ class NotificationsConfig
      * @param ?string $discoveryConfirmation Confirmation for assisted Unix setup, or null for manual setup
      * @param ?string $confirmedHttpUser Username explicitly confirmed for reuse, or null for automatic HTTP setup
      * @param ?string $rotateHttpUser Username explicitly confirmed for password rotation, or null for an ordinary save
+     * @param list<Config::NOTIFICATIONS_URL|Config::NOTIFICATIONS_ICINGAWEB2_URL> $formLockedUrlKeys Keys for
+     *   fields disabled when the form was assembled. The save skips them even if a daemon unlocks them.
      *
      * @return void
      *
@@ -52,6 +52,7 @@ class NotificationsConfig
         ?string $discoveryConfirmation = null,
         ?string $confirmedHttpUser = null,
         ?string $rotateHttpUser = null,
+        array $formLockedUrlKeys = [],
     ): void {
         $uuid = Cluster::encodeUuid($this->db, $clusterUuid);
         $pending = $this->db->transaction(
@@ -62,13 +63,13 @@ class NotificationsConfig
                 $discoveryConfirmation,
                 $confirmedHttpUser,
                 $rotateHttpUser,
+                $formLockedUrlKeys,
             ),
         );
 
         if ($pending !== null) {
-            $webUrl = $values[Config::NOTIFICATIONS_ICINGAWEB2_URL] ?? null;
-            $this->db->transaction(function () use ($uuid, $clusterUuid, $webUrl, $pending): void {
-                $this->activateHttpSource($uuid, $clusterUuid, $webUrl, $pending);
+            $this->db->transaction(function () use ($uuid, $clusterUuid, $pending): void {
+                $this->activateHttpSource($uuid, $clusterUuid, $pending);
             });
         }
     }
@@ -82,6 +83,7 @@ class NotificationsConfig
      * @param ?string $discoveryConfirmation
      * @param ?string $confirmedHttpUser
      * @param ?string $rotateHttpUser
+     * @param list<Config::NOTIFICATIONS_URL|Config::NOTIFICATIONS_ICINGAWEB2_URL> $formLockedUrlKeys
      *
      * @return ?PendingHttpSource Credentials awaiting source creation, or null after saving the settings
      *
@@ -94,16 +96,33 @@ class NotificationsConfig
         ?string $discoveryConfirmation,
         ?string $confirmedHttpUser,
         ?string $rotateHttpUser,
+        array $formLockedUrlKeys,
     ): ?PendingHttpSource {
         $settings = $this->lockSettings($uuid);
-        $urlLocked = ($settings[Config::NOTIFICATIONS_URL]->locked ?? 'n') === 'y';
+        $urlLocked = in_array(Config::NOTIFICATIONS_URL, $formLockedUrlKeys, true)
+            || ($settings[Config::NOTIFICATIONS_URL]->locked ?? 'n') === 'y';
         $storedUrl = $settings[Config::NOTIFICATIONS_URL]->value ?? '';
         $username = $settings[Config::NOTIFICATIONS_USERNAME]->value ?? '';
         $password = $settings[Config::NOTIFICATIONS_PASSWORD]->value ?? '';
         $usernameLocked = ($settings[Config::NOTIFICATIONS_USERNAME]->locked ?? 'n') === 'y';
         $passwordLocked = ($settings[Config::NOTIFICATIONS_PASSWORD]->locked ?? 'n') === 'y';
 
-        $updates = $this->getWritableWebUrlUpdates($settings, $values[Config::NOTIFICATIONS_ICINGAWEB2_URL] ?? null);
+        $updates = [];
+        $webUrl = null;
+        $storedWebUrl = $settings[Config::NOTIFICATIONS_ICINGAWEB2_URL] ?? null;
+        if (
+            ! in_array(Config::NOTIFICATIONS_ICINGAWEB2_URL, $formLockedUrlKeys, true)
+            && ($storedWebUrl->locked ?? 'n') !== 'y'
+        ) {
+            $webUrl = $values[Config::NOTIFICATIONS_ICINGAWEB2_URL] ?? '';
+            $error = NotificationsUrl::getStorageError($webUrl, $this->translate('Icinga Web URL'));
+            if ($error !== null) {
+                throw new RuntimeException($error);
+            }
+
+            $updates[Config::NOTIFICATIONS_ICINGAWEB2_URL] = $webUrl;
+        }
+
         $url = $values[Config::NOTIFICATIONS_URL] ?? '';
         if ($rotateHttpUser !== null && ($urlLocked || ! NotificationsUrl::isWeb($url))) {
             throw new RuntimeException($this->translate(
@@ -199,6 +218,8 @@ class NotificationsConfig
                         storedUrl: $storedUrl,
                         sourceName: $sourceName,
                         httpUrl: $url,
+                        webUrl: $webUrl,
+                        storedWebUrl: $storedWebUrl->value ?? null,
                     );
                 }
 
@@ -226,20 +247,19 @@ class NotificationsConfig
      *
      * The Notifications insert commits separately. Write the cluster settings first so a failed insert rolls
      * back activation. If the insert commits and activation fails, the staged password permits confirmed reuse.
+     * Apply the authorized Web URL update if the setting is writable and its value matches the staging snapshot.
      *
      * @param string $uuid Database representation of the cluster UUID
      * @param string $clusterUuid Canonical cluster UUID, used as the default source username
-     * @param ?string $webUrl Submitted Icinga Web URL
      * @param PendingHttpSource $pending Credentials committed by the first transaction
      *
      * @return void
      *
-     * @throws RuntimeException If settings changed, the username was claimed, or the writable Web URL cannot be stored
+     * @throws RuntimeException If the transport or credentials changed or the username was claimed
      */
     protected function activateHttpSource(
         string $uuid,
         string $clusterUuid,
-        ?string $webUrl,
         PendingHttpSource $pending,
     ): void {
         $settings = $this->lockSettings($uuid);
@@ -259,7 +279,16 @@ class NotificationsConfig
             ));
         }
 
-        $updates = $this->getWritableWebUrlUpdates($settings, $webUrl);
+        $updates = [];
+        $storedWebUrl = $settings[Config::NOTIFICATIONS_ICINGAWEB2_URL] ?? null;
+        if (
+            $pending->webUrl !== null
+            && ($storedWebUrl->locked ?? 'n') !== 'y'
+            && ($storedWebUrl->value ?? null) === $pending->storedWebUrl
+        ) {
+            $updates[Config::NOTIFICATIONS_ICINGAWEB2_URL] = $pending->webUrl;
+        }
+
         $updates[Config::NOTIFICATIONS_URL] = $pending->httpUrl;
 
         $listenerUser = $clusterUuid;
@@ -286,7 +315,7 @@ class NotificationsConfig
      *
      * @param string $uuid Database representation of the cluster UUID
      *
-     * @return SettingsRows Settings indexed by config key
+     * @return array<string, object{key: string, value: string, locked: 'n'|'y'}> Settings indexed by config key
      *
      * @throws RuntimeException If the cluster no longer exists
      */
@@ -310,30 +339,6 @@ class NotificationsConfig
         );
 
         return array_column($rows, null, 'key');
-    }
-
-    /**
-     * Validate the submitted Icinga Web URL when the setting is writable
-     *
-     * @param SettingsRows $settings Current settings under the cluster row lock
-     * @param ?string $webUrl Submitted Icinga Web URL
-     *
-     * @return array<string, ?string> The Icinga Web URL update, if writable
-     *
-     * @throws RuntimeException If the writable URL exceeds the configuration column length
-     */
-    protected function getWritableWebUrlUpdates(array $settings, ?string $webUrl): array
-    {
-        if (($settings[Config::NOTIFICATIONS_ICINGAWEB2_URL]->locked ?? 'n') === 'y') {
-            return [];
-        }
-
-        $error = NotificationsUrl::getStorageError($webUrl ?? '', $this->translate('Icinga Web URL'));
-        if ($error !== null) {
-            throw new RuntimeException($error);
-        }
-
-        return [Config::NOTIFICATIONS_ICINGAWEB2_URL => $webUrl];
     }
 
     /**

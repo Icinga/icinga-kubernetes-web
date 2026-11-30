@@ -254,6 +254,7 @@ class NotificationsConfigFormTest extends TestCase
         self::assertIsArray($submittedValues);
         self::assertSame($storedValue, $submittedValues[$lockedKey]);
         self::assertSame($writableValue, $submittedValues[$writableKey]);
+        self::assertSame([$lockedKey], $form->getLockedUrlKeys());
         $element = $form->getElement($lockedField);
         self::assertTrue($element->getAttributes()->get('disabled')->getValue());
         self::assertSame($storedValue, $element->getValue());

@@ -689,6 +689,102 @@ class NotificationsConfigTest extends TestCase
         ], $this->sources);
     }
 
+    #[DataProvider('interleavedWebUrlChanges')]
+    public function testHttpActivationPreservesAnInterleavedWebUrlChange(
+        bool $initiallyLocked,
+        ?string $replacementUrl,
+        bool $replacementLocked,
+    ): void {
+        $key = Config::NOTIFICATIONS_ICINGAWEB2_URL;
+        $this->settings[$key] = 'https://old-web.example';
+        if ($initiallyLocked) {
+            $this->locks[$key] = true;
+        }
+
+        $service = $this->serviceWithHttpSources(
+            afterCommit: function () use ($key, $replacementUrl, $replacementLocked): void {
+                if ($this->sources !== []) {
+                    return;
+                }
+
+                if ($replacementUrl === null) {
+                    unset($this->settings[$key]);
+                } else {
+                    $this->settings[$key] = $replacementUrl;
+                }
+
+                if ($replacementLocked) {
+                    $this->locks[$key] = true;
+                } else {
+                    unset($this->locks[$key]);
+                }
+            }
+        );
+        $service->save(static::CLUSTER, [
+            Config::NOTIFICATIONS_URL => static::HTTP_URL,
+            $key                      => 'https://submitted-web.example',
+        ]);
+
+        self::assertSame(static::HTTP_URL, $this->getSetting(Config::NOTIFICATIONS_URL));
+        self::assertSame($replacementUrl, $this->getSetting($key));
+        self::assertSame($replacementLocked, isset($this->locks[$key]));
+        self::assertArrayHasKey(static::CLUSTER, $this->sources);
+    }
+
+    /**
+     * @return array<string, array{bool, ?string, bool}>
+     */
+    public static function interleavedWebUrlChanges(): array
+    {
+        return [
+            'daemon removes the locked URL'   => [true, null, false],
+            'administrator restores the URL' => [true, 'https://old-web.example', false],
+            'daemon locks the writable URL'  => [false, 'https://old-web.example', true],
+            'administrator sets a new URL'   => [false, 'https://another-web.example', false],
+            'administrator removes the URL'  => [false, null, false],
+        ];
+    }
+
+    public function testHttpActivationClearsAnUnchangedWritableWebUrl(): void
+    {
+        $this->settings[Config::NOTIFICATIONS_ICINGAWEB2_URL] = 'https://old-web.example';
+        $service = $this->serviceWithHttpSources();
+        $service->save(static::CLUSTER, [
+            Config::NOTIFICATIONS_URL            => static::HTTP_URL,
+            Config::NOTIFICATIONS_ICINGAWEB2_URL => null,
+        ]);
+
+        self::assertSame(static::HTTP_URL, $this->getSetting(Config::NOTIFICATIONS_URL));
+        self::assertArrayNotHasKey(Config::NOTIFICATIONS_ICINGAWEB2_URL, $this->settings);
+        self::assertArrayHasKey(static::CLUSTER, $this->sources);
+    }
+
+    public function testSaveLeavesTheWebUrlAbsentWhenTheDaemonRemovesItAfterFormAssembly(): void
+    {
+        $service = $this->serviceWithHttpSources();
+        $service->save(static::CLUSTER, [
+            Config::NOTIFICATIONS_URL            => static::HTTP_URL,
+            Config::NOTIFICATIONS_ICINGAWEB2_URL => '/daemon-configured-web',
+        ], formLockedUrlKeys: [Config::NOTIFICATIONS_ICINGAWEB2_URL]);
+
+        self::assertSame(static::HTTP_URL, $this->getSetting(Config::NOTIFICATIONS_URL));
+        self::assertArrayNotHasKey(Config::NOTIFICATIONS_ICINGAWEB2_URL, $this->settings);
+        self::assertArrayHasKey(static::CLUSTER, $this->sources);
+    }
+
+    public function testSaveLeavesTheNotificationsUrlAbsentWhenTheDaemonRemovesItAfterFormAssembly(): void
+    {
+        $service = $this->service();
+        $service->expects(self::never())->method('getSource');
+        $service->save(static::CLUSTER, [
+            Config::NOTIFICATIONS_URL            => static::HTTP_URL,
+            Config::NOTIFICATIONS_ICINGAWEB2_URL => 'https://updated-web.example',
+        ], formLockedUrlKeys: [Config::NOTIFICATIONS_URL]);
+
+        self::assertArrayNotHasKey(Config::NOTIFICATIONS_URL, $this->settings);
+        self::assertSame('https://updated-web.example', $this->getSetting(Config::NOTIFICATIONS_ICINGAWEB2_URL));
+    }
+
     /**
      * @return array<string, array{string, string, string}>
      */

@@ -156,6 +156,26 @@ class NotificationsConfigForm extends CompatForm
     }
 
     /**
+     * Get the settings whose URL controls were disabled when the form was assembled
+     *
+     * @return list<KConfig::NOTIFICATIONS_URL|KConfig::NOTIFICATIONS_ICINGAWEB2_URL>
+     */
+    public function getLockedUrlKeys(): array
+    {
+        $this->ensureAssembled();
+
+        $locked = [];
+        foreach ([KConfig::NOTIFICATIONS_URL, KConfig::NOTIFICATIONS_ICINGAWEB2_URL] as $key) {
+            $element = $this->getElement(static::transformKeyForForm($key));
+            if ($element->getAttributes()->get('disabled')->getValue()) {
+                $locked[] = $key;
+            }
+        }
+
+        return $locked;
+    }
+
+    /**
      * Detect the absolute Url of Icinga Web, respecting X-Forwarded-* headers set by reverse proxies
      *
      * @return string
