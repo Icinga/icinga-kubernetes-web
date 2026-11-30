@@ -5,7 +5,7 @@
 namespace Icinga\Module\Kubernetes\Common;
 
 /**
- * Cluster settings expected when activating a newly provisioned HTTP source
+ * Staged credentials and source name for HTTP activation
  */
 final readonly class PendingHttpSource
 {
@@ -16,12 +16,16 @@ final readonly class PendingHttpSource
      * @param bool $usernameLocked Whether the username is managed in the daemon configuration
      * @param string $password The newly generated password
      * @param string $storedUrl URL stored during staging, or an empty string when the URL is absent
+     * @param string $sourceName Name to assign to the source
+     * @param string $httpUrl Validated HTTP URL to activate
      */
     public function __construct(
         public string $storedUsername,
         public bool $usernameLocked,
         public string $password,
         public string $storedUrl,
+        public string $sourceName,
+        public string $httpUrl,
     ) {
     }
 }

@@ -12,6 +12,8 @@ use RuntimeException;
 
 /**
  * Cluster configuration and Notifications source provisioning
+ *
+ * @phpstan-type SettingsRows array<string, object{key: string, value: string, locked: 'n'|'y'}>
  */
 class NotificationsConfig
 {
@@ -51,98 +53,57 @@ class NotificationsConfig
         ?string $confirmedHttpUser = null,
         ?string $rotateHttpUser = null,
     ): void {
-        $save = fn(?PendingHttpSource $pending): ?PendingHttpSource => $this->saveSettings(
-            $clusterUuid,
-            $values,
-            $discoveryConfirmation,
-            $confirmedHttpUser,
-            $rotateHttpUser,
-            $pending,
+        $uuid = Cluster::encodeUuid($this->db, $clusterUuid);
+        $pending = $this->db->transaction(
+            fn(): ?PendingHttpSource => $this->saveOrStageHttpCredentials(
+                $uuid,
+                $clusterUuid,
+                $values,
+                $discoveryConfirmation,
+                $confirmedHttpUser,
+                $rotateHttpUser,
+            ),
         );
 
-        $pending = $this->db->transaction(fn(): ?PendingHttpSource => $save(null));
         if ($pending !== null) {
-            $this->db->transaction(fn(): ?PendingHttpSource => $save($pending));
+            $webUrl = $values[Config::NOTIFICATIONS_ICINGAWEB2_URL] ?? null;
+            $this->db->transaction(function () use ($uuid, $clusterUuid, $webUrl, $pending): void {
+                $this->activateHttpSource($uuid, $clusterUuid, $webUrl, $pending);
+            });
         }
     }
 
     /**
      * Save the settings under a cluster row lock, or commit a new HTTP password for the next transaction
      *
-     * @param string $clusterUuid
+     * @param string $uuid Database representation of the cluster UUID
+     * @param string $clusterUuid Canonical cluster UUID, used as the default source username
      * @param array<string, ?string> $values
      * @param ?string $discoveryConfirmation
      * @param ?string $confirmedHttpUser
      * @param ?string $rotateHttpUser
-     * @param ?PendingHttpSource $pending Credentials and settings committed by the first transaction
      *
      * @return ?PendingHttpSource Credentials awaiting source creation, or null after saving the settings
      *
      * @throws RuntimeException If the cluster disappeared or the settings conflict
      */
-    protected function saveSettings(
+    protected function saveOrStageHttpCredentials(
+        string $uuid,
         string $clusterUuid,
         array $values,
         ?string $discoveryConfirmation,
         ?string $confirmedHttpUser,
         ?string $rotateHttpUser,
-        ?PendingHttpSource $pending,
     ): ?PendingHttpSource {
-        $uuid = Cluster::encodeUuid($this->db, $clusterUuid);
-        if ($this->db->fetchOne('SELECT uuid FROM cluster WHERE uuid = ? FOR UPDATE', [$uuid]) === false) {
-            throw new RuntimeException($this->translate('The selected cluster is no longer available.'));
-        }
-
-        $key = $this->db->quoteIdentifier('key');
-        $table = (new Config())->getTableName();
-        $settings = [];
-        $rows = $this->db->fetchAll(
-            "SELECT $key, value, locked FROM $table WHERE $key IN (?, ?, ?, ?) AND cluster_uuid = ? FOR UPDATE",
-            [
-                Config::NOTIFICATIONS_URL,
-                Config::NOTIFICATIONS_USERNAME,
-                Config::NOTIFICATIONS_PASSWORD,
-                Config::NOTIFICATIONS_ICINGAWEB2_URL,
-                $uuid,
-            ],
-        );
-        foreach ($rows as $row) {
-            $settings[$row->key] = $row;
-        }
-
+        $settings = $this->lockSettings($uuid);
         $urlLocked = ($settings[Config::NOTIFICATIONS_URL]->locked ?? 'n') === 'y';
         $storedUrl = $settings[Config::NOTIFICATIONS_URL]->value ?? '';
         $username = $settings[Config::NOTIFICATIONS_USERNAME]->value ?? '';
         $password = $settings[Config::NOTIFICATIONS_PASSWORD]->value ?? '';
         $usernameLocked = ($settings[Config::NOTIFICATIONS_USERNAME]->locked ?? 'n') === 'y';
         $passwordLocked = ($settings[Config::NOTIFICATIONS_PASSWORD]->locked ?? 'n') === 'y';
-        if (
-            $pending !== null
-            && (
-                $urlLocked
-                || $storedUrl !== $pending->storedUrl
-                || $usernameLocked !== $pending->usernameLocked
-                || $username !== $pending->storedUsername
-                || $passwordLocked
-                || $password !== $pending->password
-            )
-        ) {
-            throw new RuntimeException($this->translate(
-                'The Notifications settings changed during source setup. Reload the form and try again.'
-            ));
-        }
 
-        $updates = [];
-        if (($settings[Config::NOTIFICATIONS_ICINGAWEB2_URL]->locked ?? 'n') !== 'y') {
-            $webUrl = $values[Config::NOTIFICATIONS_ICINGAWEB2_URL] ?? null;
-            $error = NotificationsUrl::getStorageError($webUrl ?? '', $this->translate('Icinga Web URL'));
-            if ($error !== null) {
-                throw new RuntimeException($error);
-            }
-
-            $updates[Config::NOTIFICATIONS_ICINGAWEB2_URL] = $webUrl;
-        }
-
+        $updates = $this->getWritableWebUrlUpdates($settings, $values[Config::NOTIFICATIONS_ICINGAWEB2_URL] ?? null);
         $url = $values[Config::NOTIFICATIONS_URL] ?? '';
         if ($rotateHttpUser !== null && ($urlLocked || ! NotificationsUrl::isWeb($url))) {
             throw new RuntimeException($this->translate(
@@ -203,7 +164,7 @@ class NotificationsConfig
             } elseif ($url !== '') {
                 $sourceName .= " ($clusterUuid)";
                 $httpActive = NotificationsUrl::isWeb($storedUrl);
-                $source = $this->prepareHttpSource(
+                $source = $this->resolveHttpSource(
                     $clusterUuid,
                     $username,
                     $password,
@@ -215,7 +176,7 @@ class NotificationsConfig
                     $rotateHttpUser,
                 );
 
-                if ($pending === null && $source !== null && ! $passwordLocked) {
+                if ($source !== null && ! $passwordLocked) {
                     $password = bin2hex(random_bytes(20));
                     $credentials = [Config::NOTIFICATIONS_PASSWORD => $password];
                     if (! $usernameLocked) {
@@ -232,10 +193,12 @@ class NotificationsConfig
                     $this->writeSettings($uuid, $credentials);
 
                     return new PendingHttpSource(
-                        $usernameLocked ? $username : '',
-                        $usernameLocked,
-                        $password,
-                        $storedUrl,
+                        storedUsername: $usernameLocked ? $username : '',
+                        usernameLocked: $usernameLocked,
+                        password: $password,
+                        storedUrl: $storedUrl,
+                        sourceName: $sourceName,
+                        httpUrl: $url,
                     );
                 }
 
@@ -259,7 +222,122 @@ class NotificationsConfig
     }
 
     /**
-     * Prepare a new HTTP source or validate the use of existing credentials without changing the source
+     * Create an HTTP source and activate its staged credentials under a fresh cluster row lock
+     *
+     * The Notifications insert commits separately. Write the cluster settings first so a failed insert rolls
+     * back activation. If the insert commits and activation fails, the staged password permits confirmed reuse.
+     *
+     * @param string $uuid Database representation of the cluster UUID
+     * @param string $clusterUuid Canonical cluster UUID, used as the default source username
+     * @param ?string $webUrl Submitted Icinga Web URL
+     * @param PendingHttpSource $pending Credentials committed by the first transaction
+     *
+     * @return void
+     *
+     * @throws RuntimeException If settings changed, the username was claimed, or the writable Web URL cannot be stored
+     */
+    protected function activateHttpSource(
+        string $uuid,
+        string $clusterUuid,
+        ?string $webUrl,
+        PendingHttpSource $pending,
+    ): void {
+        $settings = $this->lockSettings($uuid);
+        $url = $settings[Config::NOTIFICATIONS_URL] ?? null;
+        $username = $settings[Config::NOTIFICATIONS_USERNAME] ?? null;
+        $password = $settings[Config::NOTIFICATIONS_PASSWORD] ?? null;
+        if (
+            ($url->locked ?? 'n') === 'y'
+            || ($url->value ?? '') !== $pending->storedUrl
+            || (($username->locked ?? 'n') === 'y') !== $pending->usernameLocked
+            || ($username->value ?? '') !== $pending->storedUsername
+            || ($password->locked ?? 'n') === 'y'
+            || ($password->value ?? '') !== $pending->password
+        ) {
+            throw new RuntimeException($this->translate(
+                'The Notifications settings changed during source setup. Reload the form and try again.'
+            ));
+        }
+
+        $updates = $this->getWritableWebUrlUpdates($settings, $webUrl);
+        $updates[Config::NOTIFICATIONS_URL] = $pending->httpUrl;
+
+        $listenerUser = $clusterUuid;
+        if ($pending->usernameLocked) {
+            $listenerUser = $pending->storedUsername;
+        } else {
+            $updates[Config::NOTIFICATIONS_USERNAME] = $listenerUser;
+        }
+
+        $source = $this->getSource($listenerUser);
+        if ($source->getName() !== null) {
+            $this->checkSourceType($source, $listenerUser);
+            $this->rejectUnconfirmedHttpSource($listenerUser);
+        }
+
+        $this->writeSettings($uuid, $updates);
+        $source->create($pending->sourceName, $pending->password);
+    }
+
+    /**
+     * Lock the cluster row and read its current settings under the same transaction
+     *
+     * The cluster row serializes writes even if settings rows for this cluster are absent.
+     *
+     * @param string $uuid Database representation of the cluster UUID
+     *
+     * @return SettingsRows Settings indexed by config key
+     *
+     * @throws RuntimeException If the cluster no longer exists
+     */
+    protected function lockSettings(string $uuid): array
+    {
+        if ($this->db->fetchOne('SELECT uuid FROM cluster WHERE uuid = ? FOR UPDATE', [$uuid]) === false) {
+            throw new RuntimeException($this->translate('The selected cluster is no longer available.'));
+        }
+
+        $key = $this->db->quoteIdentifier('key');
+        $table = (new Config())->getTableName();
+        $rows = $this->db->fetchAll(
+            "SELECT $key, value, locked FROM $table WHERE $key IN (?, ?, ?, ?) AND cluster_uuid = ? FOR UPDATE",
+            [
+                Config::NOTIFICATIONS_URL,
+                Config::NOTIFICATIONS_USERNAME,
+                Config::NOTIFICATIONS_PASSWORD,
+                Config::NOTIFICATIONS_ICINGAWEB2_URL,
+                $uuid,
+            ],
+        );
+
+        return array_column($rows, null, 'key');
+    }
+
+    /**
+     * Validate the submitted Icinga Web URL when the setting is writable
+     *
+     * @param SettingsRows $settings Current settings under the cluster row lock
+     * @param ?string $webUrl Submitted Icinga Web URL
+     *
+     * @return array<string, ?string> The Icinga Web URL update, if writable
+     *
+     * @throws RuntimeException If the writable URL exceeds the configuration column length
+     */
+    protected function getWritableWebUrlUpdates(array $settings, ?string $webUrl): array
+    {
+        if (($settings[Config::NOTIFICATIONS_ICINGAWEB2_URL]->locked ?? 'n') === 'y') {
+            return [];
+        }
+
+        $error = NotificationsUrl::getStorageError($webUrl ?? '', $this->translate('Icinga Web URL'));
+        if ($error !== null) {
+            throw new RuntimeException($error);
+        }
+
+        return [Config::NOTIFICATIONS_ICINGAWEB2_URL => $webUrl];
+    }
+
+    /**
+     * Resolve a new HTTP source or validate the use of existing credentials without changing the source
      *
      * @param string $clusterUuid
      * @param string $storedUser
@@ -275,7 +353,7 @@ class NotificationsConfig
      *
      * @throws RuntimeException If credentials or ownership cannot be established
      */
-    protected function prepareHttpSource(
+    protected function resolveHttpSource(
         string $clusterUuid,
         string $storedUser,
         string $password,
@@ -335,14 +413,28 @@ class NotificationsConfig
                 return null;
             }
 
-            throw new RuntimeException(sprintf($this->translate(
-                'A Notifications source already uses "%s". Verify the source, then select "Use an existing HTTP'
-                . ' source" to keep this cluster\'s stored password. To use different credentials, configure'
-                . ' them in the daemon configuration.'
-            ), $username));
+            $this->rejectUnconfirmedHttpSource($username);
         }
 
         return $source;
+    }
+
+    /**
+     * Reject use of a claimed username whose source requires confirmation
+     *
+     * @param string $username The source listener username
+     *
+     * @return never
+     *
+     * @throws RuntimeException Always
+     */
+    protected function rejectUnconfirmedHttpSource(string $username): never
+    {
+        throw new RuntimeException(sprintf($this->translate(
+            'A Notifications source already uses "%s". Verify the source, then select "Use an existing HTTP'
+            . ' source" to keep this cluster\'s stored password. To use different credentials, configure'
+            . ' them in the daemon configuration.'
+        ), $username));
     }
 
     /**
