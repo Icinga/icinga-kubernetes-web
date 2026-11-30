@@ -50,9 +50,8 @@ class NotificationsConfigTest extends TestCase
     /** @var list<stdClass> */
     protected array $instances = [];
 
-    protected int $transactions = 0;
-
-    protected ?int $failCommit = null;
+    /** @var array<string, array{name: string, password: string}> */
+    protected array $sources = [];
 
     /** @var list<array<string, mixed>> */
     protected array $deletes = [];
@@ -195,11 +194,10 @@ class NotificationsConfigTest extends TestCase
     #[DataProvider('clusterUuidBindings')]
     public function testSaveBindsTheSameClusterUuidForReadsAndWrites(Adapter $adapter, string $uuid): void
     {
-        $service = $this->service($adapter, $uuid);
-        $service->expects(self::never())->method('getSource');
-        $service->save(static::CLUSTER, [Config::NOTIFICATIONS_URL => static::SOCKET_URL]);
+        $service = $this->serviceWithHttpSources($adapter, $uuid);
+        $service->save(static::CLUSTER, [Config::NOTIFICATIONS_URL => static::HTTP_URL]);
 
-        self::assertSame(static::SOCKET_URL, $this->getSetting(Config::NOTIFICATIONS_URL));
+        self::assertSame(static::HTTP_URL, $this->getSetting(Config::NOTIFICATIONS_URL));
     }
 
     /**
@@ -373,26 +371,22 @@ class NotificationsConfigTest extends TestCase
             Config::NOTIFICATIONS_USERNAME => true,
             Config::NOTIFICATIONS_PASSWORD => true,
         ];
-        $service = $this->service();
-        $service->expects(self::once())->method('getSource')->with('custom-user')
-            ->willReturn($this->newHttpSource());
+        $service = $this->serviceWithHttpSources();
         $service->save(static::CLUSTER, [Config::NOTIFICATIONS_URL => static::HTTP_URL]);
 
         self::assertSame(static::HTTP_URL, $this->getSetting(Config::NOTIFICATIONS_URL));
         self::assertSame('custom-user', $this->getSetting(Config::NOTIFICATIONS_USERNAME));
         self::assertSame('local-password', $this->getSetting(Config::NOTIFICATIONS_PASSWORD));
+        self::assertSame([
+            'custom-user' => ['name' => $this->httpSourceName(), 'password' => 'local-password'],
+        ], $this->sources);
     }
 
     public function testVacantHttpSourceWithLocalUsernameGetsGeneratedPassword(): void
     {
         $this->settings[Config::NOTIFICATIONS_USERNAME] = 'custom-user';
         $this->locks[Config::NOTIFICATIONS_USERNAME] = true;
-        $service = $this->service();
-        $service->expects(self::exactly(3))->method('getSource')->with('custom-user')->willReturnOnConsecutiveCalls(
-            $this->source(null),
-            $this->newHttpSource(),
-            $this->unchangedSource($this->httpSourceName()),
-        );
+        $service = $this->serviceWithHttpSources();
         $service->save(static::CLUSTER, [Config::NOTIFICATIONS_URL => static::HTTP_URL]);
 
         self::assertSame(static::HTTP_URL, $this->getSetting(Config::NOTIFICATIONS_URL));
@@ -400,12 +394,16 @@ class NotificationsConfigTest extends TestCase
         $password = $this->getSetting(Config::NOTIFICATIONS_PASSWORD);
         self::assertIsString($password);
         self::assertMatchesRegularExpression('/^[a-f0-9]{40}$/D', $password);
+        self::assertSame($password, $this->sources['custom-user']['password']);
 
         $service->save(
             static::CLUSTER,
             [Config::NOTIFICATIONS_URL => static::HTTP_URL],
             confirmedHttpUser: 'custom-user',
         );
+        self::assertSame([
+            'custom-user' => ['name' => $this->httpSourceName(), 'password' => $password],
+        ], $this->sources);
     }
 
     #[DataProvider('localUsernameChanges')]
@@ -414,18 +412,7 @@ class NotificationsConfigTest extends TestCase
         $this->settings[Config::NOTIFICATIONS_USERNAME] = 'original-user';
         $this->locks[Config::NOTIFICATIONS_USERNAME] = true;
         $effectiveUsername = $newUsername ?? static::CLUSTER;
-        $usernames = ['original-user', 'original-user', $effectiveUsername, $effectiveUsername];
-        $sources = [$this->source(null), $this->newHttpSource(), $this->source(null), $this->newHttpSource()];
-        $service = $this->service();
-        $service->expects(self::exactly(4))->method('getSource')->willReturnCallback(
-            static function (string $username) use (&$usernames, &$sources): NotificationsSource {
-                self::assertSame(array_shift($usernames), $username);
-                $source = array_shift($sources);
-                self::assertInstanceOf(NotificationsSource::class, $source);
-
-                return $source;
-            }
-        );
+        $service = $this->serviceWithHttpSources();
         $values = [Config::NOTIFICATIONS_URL => static::HTTP_URL];
         $service->save(static::CLUSTER, $values);
         $previousPassword = $this->getSetting(Config::NOTIFICATIONS_PASSWORD);
@@ -443,6 +430,10 @@ class NotificationsConfigTest extends TestCase
         self::assertNotSame($previousPassword, $password);
         self::assertSame($effectiveUsername, $this->getSetting(Config::NOTIFICATIONS_USERNAME));
         self::assertSame(static::HTTP_URL, $this->getSetting(Config::NOTIFICATIONS_URL));
+        self::assertSame([
+            'original-user'     => ['name' => $this->httpSourceName(), 'password' => $previousPassword],
+            $effectiveUsername => ['name' => $this->httpSourceName(), 'password' => $password],
+        ], $this->sources);
     }
 
     /**
@@ -464,11 +455,9 @@ class NotificationsConfigTest extends TestCase
             Config::NOTIFICATIONS_URL      => static::HTTP_URL,
         ];
         $this->locks[Config::NOTIFICATIONS_USERNAME] = true;
-        $service = $this->service();
-        $service->expects(self::exactly(2))->method('getSource')->with('custom-user')->willReturnOnConsecutiveCalls(
-            $this->unchangedSource($this->httpSourceName()),
-            $this->unchangedSource($this->httpSourceName()),
-        );
+        $source = ['name' => $this->httpSourceName(), 'password' => 'old-password-for-unverified-source'];
+        $this->sources['custom-user'] = $source;
+        $service = $this->serviceWithHttpSources();
         $values = [Config::NOTIFICATIONS_URL => 'https://notifications.example'];
 
         try {
@@ -484,6 +473,7 @@ class NotificationsConfigTest extends TestCase
         $service->save(static::CLUSTER, $values, confirmedHttpUser: 'custom-user');
         self::assertSame('https://notifications.example', $this->getSetting(Config::NOTIFICATIONS_URL));
         self::assertSame('old-password-for-unverified-source', $this->getSetting(Config::NOTIFICATIONS_PASSWORD));
+        self::assertSame(['custom-user' => $source], $this->sources);
     }
 
     public function testReenablingHttpWithLocalUsernameUsesExistingSourceAfterConfirmation(): void
@@ -494,11 +484,9 @@ class NotificationsConfigTest extends TestCase
             Config::NOTIFICATIONS_URL      => static::HTTP_URL,
         ];
         $this->locks[Config::NOTIFICATIONS_USERNAME] = true;
-        $service = $this->service();
-        $service->expects(self::exactly(2))->method('getSource')->with('custom-user')->willReturnOnConsecutiveCalls(
-            $this->unchangedSource($this->httpSourceName()),
-            $this->unchangedSource($this->httpSourceName()),
-        );
+        $source = ['name' => $this->httpSourceName(), 'password' => 'stored-password'];
+        $this->sources['custom-user'] = $source;
+        $service = $this->serviceWithHttpSources();
 
         $service->save(static::CLUSTER, [Config::NOTIFICATIONS_URL => '']);
         $values = [Config::NOTIFICATIONS_URL => static::HTTP_URL];
@@ -513,6 +501,7 @@ class NotificationsConfigTest extends TestCase
         $service->save(static::CLUSTER, $values, confirmedHttpUser: 'custom-user');
         self::assertSame(static::HTTP_URL, $this->getSetting(Config::NOTIFICATIONS_URL));
         self::assertSame('stored-password', $this->getSetting(Config::NOTIFICATIONS_PASSWORD));
+        self::assertSame(['custom-user' => $source], $this->sources);
     }
 
     public function testOnlyExplicitRotationChangesTheDedicatedSourcePassword(): void
@@ -523,18 +512,15 @@ class NotificationsConfigTest extends TestCase
             Config::NOTIFICATIONS_URL      => static::HTTP_URL,
         ];
         $this->locks[Config::NOTIFICATIONS_PASSWORD] = true;
-        $source = $this->source($this->httpSourceName(), true);
-        $source->expects(self::once())->method('rotatePassword')->with('new-local-password');
-        $source->expects(self::never())->method('create');
-        $service = $this->service();
-        $service->expects(self::exactly(2))->method('getSource')->with(static::CLUSTER)->willReturnOnConsecutiveCalls(
-            $this->unchangedSource($this->httpSourceName(), true),
-            $source,
-        );
+        $this->sources[static::CLUSTER] = ['name' => $this->httpSourceName(), 'password' => 'old-source-password'];
+        $service = $this->serviceWithHttpSources();
         $values = [Config::NOTIFICATIONS_URL => static::HTTP_URL];
 
         $service->save(static::CLUSTER, $values);
+        self::assertSame('old-source-password', $this->sources[static::CLUSTER]['password']);
+
         $service->save(static::CLUSTER, $values, rotateHttpUser: static::CLUSTER);
+        self::assertSame('new-local-password', $this->sources[static::CLUSTER]['password']);
     }
 
     public function testVerifiedHttpSourceTypeDoesNotReplaceCredentialOwnershipChecks(): void
@@ -544,11 +530,9 @@ class NotificationsConfigTest extends TestCase
             Config::NOTIFICATIONS_PASSWORD => 'stored-password',
             Config::NOTIFICATIONS_URL      => static::HTTP_URL,
         ];
-        $service = $this->service();
-        $service->expects(self::exactly(2))->method('getSource')->with(static::CLUSTER)->willReturnOnConsecutiveCalls(
-            $this->unchangedSource('Manually configured Kubernetes source', true),
-            $this->unchangedSource('Manually configured Kubernetes source', true),
-        );
+        $source = ['name' => 'Manually configured Kubernetes source', 'password' => 'stored-password'];
+        $this->sources[static::CLUSTER] = $source;
+        $service = $this->serviceWithHttpSources();
         $url = 'https://notifications.example';
         $values = [Config::NOTIFICATIONS_URL => $url];
 
@@ -563,6 +547,7 @@ class NotificationsConfigTest extends TestCase
         $service->save(static::CLUSTER, $values, confirmedHttpUser: static::CLUSTER);
         self::assertSame($url, $this->getSetting(Config::NOTIFICATIONS_URL));
         self::assertSame('stored-password', $this->getSetting(Config::NOTIFICATIONS_PASSWORD));
+        self::assertSame([static::CLUSTER => $source], $this->sources);
     }
 
     #[DataProvider('foreignHttpSourceRequests')]
@@ -687,9 +672,7 @@ class NotificationsConfigTest extends TestCase
     {
         $this->settings[Config::NOTIFICATIONS_ICINGAWEB2_URL] = 'https://old-web.example';
         $this->locks[Config::NOTIFICATIONS_ICINGAWEB2_URL] = true;
-        $service = $this->service();
-        $service->expects(self::exactly(2))->method('getSource')->with(static::CLUSTER)
-            ->willReturnOnConsecutiveCalls($this->source(null), $this->newHttpSource());
+        $service = $this->serviceWithHttpSources();
 
         $service->save(static::CLUSTER, [
             Config::NOTIFICATIONS_URL            => static::HTTP_URL,
@@ -698,6 +681,12 @@ class NotificationsConfigTest extends TestCase
 
         self::assertSame(static::HTTP_URL, $this->getSetting(Config::NOTIFICATIONS_URL));
         self::assertSame('https://old-web.example', $this->getSetting(Config::NOTIFICATIONS_ICINGAWEB2_URL));
+        self::assertSame([
+            static::CLUSTER => [
+                'name'     => $this->httpSourceName(),
+                'password' => $this->getSetting(Config::NOTIFICATIONS_PASSWORD),
+            ],
+        ], $this->sources);
     }
 
     /**
@@ -768,9 +757,7 @@ class NotificationsConfigTest extends TestCase
         $webPrefix = 'https://web.example/';
         $httpUrl = $httpPrefix . str_repeat('é', 255 - strlen($httpPrefix));
         $webUrl = $webPrefix . str_repeat('é', 255 - strlen($webPrefix));
-        $service = $this->service();
-        $service->expects(self::exactly(2))->method('getSource')->with(static::CLUSTER)
-            ->willReturnOnConsecutiveCalls($this->source(null), $this->newHttpSource());
+        $service = $this->serviceWithHttpSources();
 
         $service->save(static::CLUSTER, [
             Config::NOTIFICATIONS_URL            => $httpUrl,
@@ -779,23 +766,28 @@ class NotificationsConfigTest extends TestCase
 
         self::assertSame($httpUrl, $this->getSetting(Config::NOTIFICATIONS_URL));
         self::assertSame($webUrl, $this->getSetting(Config::NOTIFICATIONS_ICINGAWEB2_URL));
+        self::assertSame([
+            static::CLUSTER => [
+                'name'     => $this->httpSourceName(),
+                'password' => $this->getSetting(Config::NOTIFICATIONS_PASSWORD),
+            ],
+        ], $this->sources);
     }
 
     public function testNewHttpSourceUsesGeneratedPasswordAndRetainsItAcrossTransportChanges(): void
     {
-        $service = $this->service();
-        $service->expects(self::exactly(4))->method('getSource')->with(static::CLUSTER)
-            ->willReturnOnConsecutiveCalls(
-                $this->source(null),
-                $this->newHttpSource(),
-                $this->unchangedSource($this->httpSourceName()),
-                $this->unchangedSource($this->httpSourceName()),
-            );
+        $settingsBeforeSourceCreation = [];
+        $service = $this->serviceWithHttpSources(afterCommit: function () use (&$settingsBeforeSourceCreation): void {
+            if ($this->sources === []) {
+                $settingsBeforeSourceCreation = $this->settings;
+            }
+        });
 
         $service->save(static::CLUSTER, [Config::NOTIFICATIONS_URL => static::HTTP_URL]);
         $password = $this->getSetting(Config::NOTIFICATIONS_PASSWORD);
         self::assertIsString($password);
         self::assertMatchesRegularExpression('/^[a-f0-9]{40}$/D', $password);
+        self::assertSame([Config::NOTIFICATIONS_PASSWORD => $password], $settingsBeforeSourceCreation);
         self::assertSame(static::CLUSTER, $this->getSetting(Config::NOTIFICATIONS_USERNAME));
         $service->save(static::CLUSTER, [Config::NOTIFICATIONS_URL => static::SOCKET_URL]);
         $service->save(static::CLUSTER, [Config::NOTIFICATIONS_URL => static::HTTP_URL]);
@@ -805,6 +797,9 @@ class NotificationsConfigTest extends TestCase
         self::assertArrayNotHasKey(Config::NOTIFICATIONS_URL, $this->settings);
         self::assertSame($password, $this->getSetting(Config::NOTIFICATIONS_PASSWORD));
         self::assertSame(static::CLUSTER, $this->getSetting(Config::NOTIFICATIONS_USERNAME));
+        self::assertSame([
+            static::CLUSTER => ['name' => $this->httpSourceName(), 'password' => $password],
+        ], $this->sources);
     }
 
     public function testForeignHttpSourceIsRefusedBeforeAnyMutation(): void
@@ -826,13 +821,10 @@ class NotificationsConfigTest extends TestCase
 
     public function testConcurrentHttpClaimRollsBackActivationAndIsRefusedOnRetry(): void
     {
-        $service = $this->service();
-        $newSource = $this->newHttpSource(throws: new RuntimeException('Duplicate listener username'));
-        $service->expects(self::exactly(3))->method('getSource')->with(static::CLUSTER)->willReturnOnConsecutiveCalls(
-            $this->source(null),
-            $newSource,
-            $this->unchangedSource($this->httpSourceName()),
-        );
+        $competingSource = ['name' => $this->httpSourceName(), 'password' => 'another-writer-password'];
+        $service = $this->serviceWithHttpSources(beforeCreate: function () use ($competingSource): void {
+            $this->sources[static::CLUSTER] = $competingSource;
+        });
 
         try {
             $service->save(static::CLUSTER, [Config::NOTIFICATIONS_URL => static::HTTP_URL]);
@@ -850,18 +842,16 @@ class NotificationsConfigTest extends TestCase
         } catch (RuntimeException $e) {
             self::assertStringContainsString('A Notifications source already uses', $e->getMessage());
         }
+
+        self::assertSame([static::CLUSTER => $competingSource], $this->sources);
     }
 
     public function testNetworkFailureBeforeHttpSourceCreationKeepsUnixActiveAndAllowsRetry(): void
     {
         $this->settings[Config::NOTIFICATIONS_URL] = static::SOCKET_URL;
-        $service = $this->service();
-        $service->expects(self::exactly(4))->method('getSource')->with(static::CLUSTER)->willReturnOnConsecutiveCalls(
-            $this->source(null),
-            $this->newHttpSource(throws: new RuntimeException('Notifications database unavailable')),
-            $this->source(null),
-            $this->newHttpSource(),
-        );
+        $service = $this->serviceWithHttpSources(beforeCreate: static function (): never {
+            throw new RuntimeException('Notifications database unavailable');
+        });
 
         try {
             $service->save(static::CLUSTER, [Config::NOTIFICATIONS_URL => static::HTTP_URL]);
@@ -874,9 +864,17 @@ class NotificationsConfigTest extends TestCase
         self::assertIsString($password);
         self::assertSame(static::SOCKET_URL, $this->getSetting(Config::NOTIFICATIONS_URL));
         self::assertArrayNotHasKey(Config::NOTIFICATIONS_USERNAME, $this->settings);
+        self::assertSame([], $this->sources);
+
+        $service = $this->serviceWithHttpSources();
         $service->save(static::CLUSTER, [Config::NOTIFICATIONS_URL => static::HTTP_URL]);
-        self::assertNotSame($password, $this->getSetting(Config::NOTIFICATIONS_PASSWORD));
+        $newPassword = $this->getSetting(Config::NOTIFICATIONS_PASSWORD);
+        self::assertIsString($newPassword);
+        self::assertNotSame($password, $newPassword);
         self::assertSame(static::HTTP_URL, $this->getSetting(Config::NOTIFICATIONS_URL));
+        self::assertSame([
+            static::CLUSTER => ['name' => $this->httpSourceName(), 'password' => $newPassword],
+        ], $this->sources);
     }
 
     #[DataProvider('httpActivationFailures')]
@@ -892,15 +890,11 @@ class NotificationsConfigTest extends TestCase
         if ($usernameLocked) {
             $this->locks[Config::NOTIFICATIONS_USERNAME] = true;
         }
-        $this->failCommit = 2;
-        $service = $this->service();
-        $service->expects(self::exactly(5))->method('getSource')->with($username)->willReturnOnConsecutiveCalls(
-            $this->source(null),
-            $this->newHttpSource(),
-            $this->unchangedSource($this->httpSourceName()),
-            $this->unchangedSource($this->httpSourceName()),
-            $this->unchangedSource($this->httpSourceName()),
-        );
+        $service = $this->serviceWithHttpSources(beforeCommit: function () use ($username): void {
+            if (isset($this->sources[$username])) {
+                throw new RuntimeException('Simulated Kubernetes commit failure');
+            }
+        });
         $values = [Config::NOTIFICATIONS_URL => static::HTTP_URL];
 
         try {
@@ -915,7 +909,10 @@ class NotificationsConfigTest extends TestCase
         self::assertNotSame('old-web-password', $password);
         self::assertArrayNotHasKey(Config::NOTIFICATIONS_URL, $this->settings);
         self::assertSame($usernameLocked ? $username : null, $this->getSetting(Config::NOTIFICATIONS_USERNAME));
+        $expectedSources = [$username => ['name' => $this->httpSourceName(), 'password' => $password]];
+        self::assertSame($expectedSources, $this->sources);
 
+        $service = $this->serviceWithHttpSources();
         $unconfirmedAttempts = [
             'A Notifications source already uses' => null,
             'The confirmed HTTP source or its stored credentials are unavailable' => static::OTHER_CLUSTER,
@@ -934,6 +931,7 @@ class NotificationsConfigTest extends TestCase
         self::assertSame($password, $this->getSetting(Config::NOTIFICATIONS_PASSWORD));
         self::assertSame(static::HTTP_URL, $this->getSetting(Config::NOTIFICATIONS_URL));
         self::assertSame($username, $this->getSetting(Config::NOTIFICATIONS_USERNAME));
+        self::assertSame($expectedSources, $this->sources);
     }
 
     /**
@@ -955,12 +953,11 @@ class NotificationsConfigTest extends TestCase
             Config::NOTIFICATIONS_PASSWORD => 'old-web-password',
         ];
         $this->locks[Config::NOTIFICATIONS_USERNAME] = true;
-        $service = $this->service();
-        $service->expects(self::exactly(3))->method('getSource')->with('custom-user')->willReturnOnConsecutiveCalls(
-            $this->source(null),
-            $this->unchangedSource($this->httpSourceName(), true),
-            $this->unchangedSource($this->httpSourceName(), true),
-        );
+        $competingSource = ['name' => $this->httpSourceName(), 'password' => 'another-writer-password'];
+        $service = $this->serviceWithHttpSources(afterCommit: function () use ($competingSource): void {
+            $this->sources['custom-user'] = $competingSource;
+        });
+
         for ($attempt = 0; $attempt < 2; ++$attempt) {
             try {
                 $service->save(static::CLUSTER, [Config::NOTIFICATIONS_URL => static::HTTP_URL]);
@@ -970,6 +967,11 @@ class NotificationsConfigTest extends TestCase
                 self::assertArrayNotHasKey(Config::NOTIFICATIONS_URL, $this->settings);
             }
         }
+
+        self::assertSame(['custom-user' => $competingSource], $this->sources);
+        $password = $this->getSetting(Config::NOTIFICATIONS_PASSWORD);
+        self::assertIsString($password);
+        self::assertNotSame('old-web-password', $password);
     }
 
     #[DataProvider('stagedSettingChanges')]
@@ -980,17 +982,23 @@ class NotificationsConfigTest extends TestCase
     ): void {
         $this->settings[Config::NOTIFICATIONS_USERNAME] = 'custom-user';
         $this->locks[Config::NOTIFICATIONS_USERNAME] = true;
-        $service = $this->service(afterCommit: function () use ($key, $value, $locked): void {
-            if ($value !== null) {
-                $this->settings[$key] = $value;
+        $interleavedSettings = [];
+        $interleavedLocks = [];
+        $service = $this->serviceWithHttpSources(
+            afterCommit: function () use ($key, $value, $locked, &$interleavedSettings, &$interleavedLocks): void {
+                if ($value !== null) {
+                    $this->settings[$key] = $value;
+                }
+                if ($locked === true) {
+                    $this->locks[$key] = true;
+                } elseif ($locked === false) {
+                    unset($this->locks[$key]);
+                }
+
+                $interleavedSettings = $this->settings;
+                $interleavedLocks = $this->locks;
             }
-            if ($locked === true) {
-                $this->locks[$key] = true;
-            } elseif ($locked === false) {
-                unset($this->locks[$key]);
-            }
-        });
-        $service->expects(self::once())->method('getSource')->with('custom-user')->willReturn($this->source(null));
+        );
 
         try {
             $service->save(static::CLUSTER, [Config::NOTIFICATIONS_URL => static::HTTP_URL]);
@@ -999,12 +1007,10 @@ class NotificationsConfigTest extends TestCase
             self::assertStringContainsString('settings changed during source setup', $e->getMessage());
         }
 
-        self::assertSame(
-            $key === Config::NOTIFICATIONS_URL ? $value : null,
-            $this->getSetting(Config::NOTIFICATIONS_URL),
-        );
-        self::assertCount(1, $this->deletes);
-        self::assertCount(1, $this->inserts);
+        self::assertNotEmpty($interleavedSettings);
+        self::assertSame($interleavedSettings, $this->settings);
+        self::assertSame($interleavedLocks, $this->locks);
+        self::assertSame([], $this->sources);
     }
 
     /**
@@ -1034,22 +1040,6 @@ class NotificationsConfigTest extends TestCase
         return $this->settings[$key] ?? null;
     }
 
-    protected function newHttpSource(?RuntimeException $throws = null): NotificationsSource
-    {
-        $source = $this->source(null);
-        $save = $source->expects(self::once())->method('create')->with(
-            $this->httpSourceName(),
-            self::callback(
-                fn(string $password): bool => $password === $this->getSetting(Config::NOTIFICATIONS_PASSWORD)
-            ),
-        );
-        if ($throws !== null) {
-            $save->willThrowException($throws);
-        }
-
-        return $source;
-    }
-
     protected function unchangedSource(?string $name, ?bool $isKubernetes = null): NotificationsSource
     {
         $source = $this->source($name, $isKubernetes);
@@ -1062,10 +1052,56 @@ class NotificationsConfigTest extends TestCase
     protected function source(?string $name, ?bool $isKubernetes = null): NotificationsSource&MockObject
     {
         $source = $this->createMock(NotificationsSource::class);
-        $source->expects(self::once())->method('getName')->willReturn($name);
+        $source->method('getName')->willReturn($name);
         $source->method('isKubernetes')->willReturn($isKubernetes);
 
         return $source;
+    }
+
+    protected function serviceWithHttpSources(
+        Adapter $adapter = new Mysql(),
+        ?string $uuid = null,
+        ?Closure $beforeCreate = null,
+        ?Closure $beforeCommit = null,
+        ?Closure $afterCommit = null,
+    ): NotificationsConfig {
+        $db = $this->database($adapter, $uuid, $beforeCommit, $afterCommit);
+        $loadSource = function (string $username) use ($beforeCreate): NotificationsSource {
+            $existing = $this->sources[$username] ?? null;
+            $handle = $this->createStub(NotificationsSource::class);
+            $handle->method('getName')->willReturn($existing['name'] ?? null);
+            $handle->method('isKubernetes')->willReturn($existing === null ? null : true);
+            $handle->method('create')->willReturnCallback(
+                function (string $name, string $password) use ($username, $beforeCreate): void {
+                    $beforeCreate?->__invoke();
+                    if (isset($this->sources[$username])) {
+                        throw new RuntimeException('Duplicate listener username');
+                    }
+
+                    $this->sources[$username] = ['name' => $name, 'password' => $password];
+                }
+            );
+            $handle->method('rotatePassword')->willReturnCallback(
+                function (string $password) use ($username): void {
+                    self::assertArrayHasKey($username, $this->sources);
+                    $this->sources[$username]['password'] = $password;
+                }
+            );
+
+            return $handle;
+        };
+
+        return new class ($db, $loadSource) extends NotificationsConfig {
+            public function __construct(Connection $db, protected readonly Closure $loadSource)
+            {
+                parent::__construct($db);
+            }
+
+            protected function getSource(string $username): NotificationsSource
+            {
+                return ($this->loadSource)($username);
+            }
+        };
     }
 
     protected function httpSourceName(): string
@@ -1087,11 +1123,20 @@ class NotificationsConfigTest extends TestCase
         return hash('sha256', static::CLUSTER . "\0" . $path . "\0" . $user);
     }
 
-    protected function service(
+    protected function service(): NotificationsConfig&MockObject
+    {
+        return $this->getMockBuilder(NotificationsConfig::class)
+            ->setConstructorArgs([$this->database()])
+            ->onlyMethods(['getSource'])
+            ->getMock();
+    }
+
+    protected function database(
         Adapter $adapter = new Mysql(),
         ?string $uuid = null,
+        ?Closure $beforeCommit = null,
         ?Closure $afterCommit = null,
-    ): NotificationsConfig&MockObject {
+    ): Connection {
         $uuid ??= Uuid::fromString(static::CLUSTER)->getBytes();
         $quotedKey = $adapter->quoteIdentifier('key');
         $db = $this->createStub(Connection::class);
@@ -1128,24 +1173,23 @@ class NotificationsConfigTest extends TestCase
 
             return $settings;
         });
-        $db->method('transaction')->willReturnCallback(function (callable $save) use ($db, $afterCommit): mixed {
-            $original = $this->settings;
-            ++$this->transactions;
-            try {
-                $result = $save($db);
-                if ($this->transactions === $this->failCommit) {
-                    throw new RuntimeException('Simulated Kubernetes commit failure');
+        $db->method('transaction')->willReturnCallback(
+            function (callable $save) use ($db, $afterCommit, $beforeCommit): mixed {
+                $original = $this->settings;
+                try {
+                    $result = $save($db);
+                    $beforeCommit?->__invoke();
+                } catch (RuntimeException $e) {
+                    $this->settings = $original;
+
+                    throw $e;
                 }
-            } catch (RuntimeException $e) {
-                $this->settings = $original;
 
-                throw $e;
+                $afterCommit?->__invoke();
+
+                return $result;
             }
-
-            $afterCommit?->__invoke();
-
-            return $result;
-        });
+        );
         $db->method('delete')->willReturnCallback(
             function (string $table, array $where) use ($quotedKey, $uuid): PDOStatement {
                 self::assertSame('config', $table);
@@ -1171,9 +1215,6 @@ class NotificationsConfigTest extends TestCase
             }
         );
 
-        return $this->getMockBuilder(NotificationsConfig::class)
-            ->setConstructorArgs([$db])
-            ->onlyMethods(['getSource'])
-            ->getMock();
+        return $db;
     }
 }
