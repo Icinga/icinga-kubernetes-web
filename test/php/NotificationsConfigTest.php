@@ -674,13 +674,93 @@ class NotificationsConfigTest extends TestCase
         $service = $this->service();
         $service->expects(self::never())->method('getSource');
         $service->save(static::CLUSTER, [
-            Config::NOTIFICATIONS_URL            => static::SOCKET_URL,
+            Config::NOTIFICATIONS_URL            => static::HTTP_URL . '/' . str_repeat('é', 255),
             Config::NOTIFICATIONS_ICINGAWEB2_URL => 'https://example.com/icingaweb2',
         ]);
 
         self::assertSame(static::HTTP_URL, $this->getSetting(Config::NOTIFICATIONS_URL));
         self::assertSame('locked-transport-password', $this->getSetting(Config::NOTIFICATIONS_PASSWORD));
         self::assertSame('https://example.com/icingaweb2', $this->getSetting(Config::NOTIFICATIONS_ICINGAWEB2_URL));
+    }
+
+    public function testLockedWebUrlDoesNotBlockHttpSourceCreation(): void
+    {
+        $this->settings[Config::NOTIFICATIONS_ICINGAWEB2_URL] = 'https://old-web.example';
+        $this->locks[Config::NOTIFICATIONS_ICINGAWEB2_URL] = true;
+        $service = $this->service();
+        $service->expects(self::exactly(2))->method('getSource')->with(static::CLUSTER)
+            ->willReturnOnConsecutiveCalls($this->source(null), $this->newHttpSource());
+
+        $service->save(static::CLUSTER, [
+            Config::NOTIFICATIONS_URL            => static::HTTP_URL,
+            Config::NOTIFICATIONS_ICINGAWEB2_URL => 'https://web.example/' . str_repeat('é', 255),
+        ]);
+
+        self::assertSame(static::HTTP_URL, $this->getSetting(Config::NOTIFICATIONS_URL));
+        self::assertSame('https://old-web.example', $this->getSetting(Config::NOTIFICATIONS_ICINGAWEB2_URL));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function overlongUrlFields(): array
+    {
+        return [
+            'Notifications URL' => [Config::NOTIFICATIONS_URL, 'Icinga Notifications URL'],
+            'Icinga Web URL'    => [Config::NOTIFICATIONS_ICINGAWEB2_URL, 'Icinga Web URL'],
+        ];
+    }
+
+    #[DataProvider('overlongUrlFields')]
+    public function testOverlongWritableUrlLeavesOriginalSettingsAndSourcesUntouched(
+        string $key,
+        string $label,
+    ): void {
+        $original = [
+            Config::NOTIFICATIONS_URL            => 'http://old-notifications.example',
+            Config::NOTIFICATIONS_USERNAME       => static::CLUSTER,
+            Config::NOTIFICATIONS_PASSWORD       => 'previous-password',
+            Config::NOTIFICATIONS_ICINGAWEB2_URL => 'https://old-web.example',
+        ];
+        $this->settings = $original;
+        $service = $this->service();
+        $service->expects(self::never())->method('getSource');
+        $values = [
+            Config::NOTIFICATIONS_URL            => static::HTTP_URL,
+            Config::NOTIFICATIONS_ICINGAWEB2_URL => 'https://web.example',
+        ];
+        $prefix = $values[$key] . '/';
+        $values[$key] = $prefix . str_repeat('é', 256 - strlen($prefix));
+
+        try {
+            $service->save(static::CLUSTER, $values);
+            self::fail('Expected the overlong URL to be rejected before making changes');
+        } catch (RuntimeException $e) {
+            self::assertSame("Shorten the $label to 255 characters or fewer.", $e->getMessage());
+        }
+
+        self::assertSame($original, $this->settings);
+        self::assertSame([], $this->deletes);
+        self::assertSame([], $this->inserts);
+    }
+
+    public function testWritableUrlsAtCharacterLimitAreSavedDuringHttpSetup(): void
+    {
+        $httpPrefix = static::HTTP_URL . '/';
+        $webPrefix = 'https://web.example/';
+        $httpUrl = $httpPrefix . str_repeat('é', 255 - strlen($httpPrefix));
+        $webUrl = $webPrefix . str_repeat('é', 255 - strlen($webPrefix));
+        $service = $this->service();
+        $service->expects(self::exactly(2))->method('getSource')->with(static::CLUSTER)
+            ->willReturnOnConsecutiveCalls($this->source(null), $this->newHttpSource());
+
+        $service->save(static::CLUSTER, [
+            Config::NOTIFICATIONS_URL            => $httpUrl,
+            Config::NOTIFICATIONS_ICINGAWEB2_URL => $webUrl,
+        ]);
+
+        self::assertSame($httpUrl, $this->getSetting(Config::NOTIFICATIONS_URL));
+        self::assertSame($webUrl, $this->getSetting(Config::NOTIFICATIONS_ICINGAWEB2_URL));
     }
 
     public function testNewHttpSourceUsesGeneratedPasswordAndRetainsItAcrossTransportChanges(): void

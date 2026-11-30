@@ -8,6 +8,7 @@ use GuzzleHttp\Psr7\ServerRequest;
 use Icinga\Module\Kubernetes\Common\NotificationsDiscovery;
 use Icinga\Module\Kubernetes\Forms\NotificationsConfigForm;
 use Icinga\Module\Kubernetes\Model\Config;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class NotificationsConfigFormTest extends TestCase
@@ -141,6 +142,43 @@ class NotificationsConfigFormTest extends TestCase
         self::assertStringContainsString(
             'Enable Icinga Notifications Web',
             implode(' ', $form->getElement('notifications_url')->getMessages()),
+        );
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function urlFields(): array
+    {
+        return [
+            'Notifications URL' => ['notifications_url', 'Icinga Notifications URL'],
+            'Icinga Web URL'    => ['notifications_icingaweb2_url', 'Icinga Web URL'],
+        ];
+    }
+
+    #[DataProvider('urlFields')]
+    public function testWritableUrlLengthValidation(string $field, string $label): void
+    {
+        $discovery = new NotificationsDiscovery(null, null);
+        $request = $this->request($discovery, submit: true, url: 'https://notifications.example');
+        $prefix = $request->getParsedBody()[$field] . '/';
+        $atLimit = $prefix . str_repeat('é', 255 - strlen($prefix));
+        $body = array_replace($request->getParsedBody(), [
+            'use_discovered_socket' => 'n',
+            $field                 => $atLimit,
+        ]);
+
+        $validForm = $this->form($discovery);
+        $validForm->handleRequest($request->withParsedBody($body));
+        self::assertTrue($validForm->isValid());
+
+        $body[$field] .= 'é';
+        $invalidForm = $this->form($discovery);
+        $invalidForm->handleRequest($request->withParsedBody($body));
+        self::assertFalse($invalidForm->isValid());
+        self::assertContains(
+            "Shorten the $label to 255 characters or fewer.",
+            $invalidForm->getElement($field)->getMessages(),
         );
     }
 

@@ -34,7 +34,8 @@ class NotificationsConfig
      * an administrator must confirm reuse of the existing source.
      *
      * @param string $clusterUuid
-     * @param array<string, ?string> $values Submitted URL settings
+     * @param array<string, ?string> $values Submitted URL settings. The length of each writable URL is
+     *   checked before changing settings or provisioning a source.
      * @param ?string $discoveryConfirmation Confirmation for assisted Unix setup, or null for manual setup
      * @param ?string $confirmedHttpUser Username explicitly confirmed for reuse, or null for automatic HTTP setup
      * @param ?string $rotateHttpUser Username explicitly confirmed for password rotation, or null for an ordinary save
@@ -133,7 +134,15 @@ class NotificationsConfig
 
         $updates = [];
         if (($settings[Config::NOTIFICATIONS_ICINGAWEB2_URL]->locked ?? 'n') !== 'y') {
-            $updates[Config::NOTIFICATIONS_ICINGAWEB2_URL] = $values[Config::NOTIFICATIONS_ICINGAWEB2_URL] ?? null;
+            $webUrl = $values[Config::NOTIFICATIONS_ICINGAWEB2_URL] ?? null;
+            if (! Config::valueFits($webUrl ?? '')) {
+                throw new RuntimeException(sprintf(
+                    $this->translate('Shorten the Icinga Web URL to %d characters or fewer.'),
+                    Config::MAX_VALUE_LENGTH,
+                ));
+            }
+
+            $updates[Config::NOTIFICATIONS_ICINGAWEB2_URL] = $webUrl;
         }
 
         $url = $values[Config::NOTIFICATIONS_URL] ?? '';
@@ -164,6 +173,13 @@ class NotificationsConfig
         if (! $urlLocked) {
             if (! NotificationsUrl::isValid($url)) {
                 throw new RuntimeException($this->translate('Invalid Icinga Notifications URL.'));
+            }
+
+            if (! Config::valueFits($url)) {
+                throw new RuntimeException(sprintf(
+                    $this->translate('Shorten the Icinga Notifications URL to %d characters or fewer.'),
+                    Config::MAX_VALUE_LENGTH,
+                ));
             }
 
             $updates[Config::NOTIFICATIONS_URL] = $url;

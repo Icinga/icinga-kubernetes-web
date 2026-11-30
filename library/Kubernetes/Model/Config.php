@@ -17,6 +17,9 @@ use ipl\Orm\Model;
  */
 class Config extends Model
 {
+    /** @var int Maximum number of characters in the config.value column */
+    public const MAX_VALUE_LENGTH = 255;
+
     public const DEFAULT_NOTIFICATIONS_NAME = 'Icinga for Kubernetes';
 
     public const DEFAULT_NOTIFICATIONS_TYPE = 'kubernetes';
@@ -36,6 +39,18 @@ class Config extends Model
     public const PROMETHEUS_USERNAME = 'prometheus.username';
 
     public const PROMETHEUS_PASSWORD = 'prometheus.password';
+
+    /**
+     * Check whether a value fits the configuration column
+     *
+     * @param string $value UTF-8 configuration value
+     *
+     * @return bool
+     */
+    public static function valueFits(string $value): bool
+    {
+        return mb_strlen($value, 'UTF-8') <= static::MAX_VALUE_LENGTH;
+    }
 
     public static function transformKeyForForm(string $key): string
     {

@@ -299,6 +299,15 @@ class NotificationsConfigForm extends CompatForm
                         return false;
                     }
 
+                    if (! KConfig::valueFits($value)) {
+                        $validator->addMessage(sprintf(
+                            $this->translate('Shorten the Icinga Notifications URL to %d characters or fewer.'),
+                            KConfig::MAX_VALUE_LENGTH,
+                        ));
+
+                        return false;
+                    }
+
                     if (! $sourceApiAvailable && NotificationsUrl::isWeb($value)) {
                         $validator->addMessage($sourceApiRequired);
 
@@ -355,6 +364,15 @@ class NotificationsConfigForm extends CompatForm
                     if ($components === false || ! isset($components['scheme'], $components['host'])) {
                         $validator->addMessage($this->translate(
                             'Invalid URL: Both host and scheme must be specified.'
+                        ));
+
+                        return false;
+                    }
+
+                    if (! KConfig::valueFits($value)) {
+                        $validator->addMessage(sprintf(
+                            $this->translate('Shorten the Icinga Web URL to %d characters or fewer.'),
+                            KConfig::MAX_VALUE_LENGTH,
                         ));
 
                         return false;
