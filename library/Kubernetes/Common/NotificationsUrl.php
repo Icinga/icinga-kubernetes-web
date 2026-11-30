@@ -4,13 +4,15 @@
 
 namespace Icinga\Module\Kubernetes\Common;
 
+use Icinga\Module\Kubernetes\Model\Config;
+
 /**
  * Supported Notifications URL formats
  */
 class NotificationsUrl
 {
     /** @var int Maximum length of a Unix URL in the Kubernetes configuration table */
-    public const MAX_UNIX_URL_LENGTH = 255;
+    public const MAX_UNIX_URL_LENGTH = Config::MAX_VALUE_LENGTH;
 
     /**
      * Check whether a URL uses HTTP or HTTPS and contains a host

@@ -182,9 +182,72 @@ class NotificationsConfigFormTest extends TestCase
         );
     }
 
+    /**
+     * @return array<string, array{string, string, string, string}>
+     */
+    public static function lockedUrlFields(): array
+    {
+        return [
+            'Notifications URL' => [
+                Config::NOTIFICATIONS_URL,
+                'https://locked-notifications.example',
+                Config::NOTIFICATIONS_ICINGAWEB2_URL,
+                'https://updated-web.example',
+            ],
+            'Icinga Web URL' => [
+                Config::NOTIFICATIONS_ICINGAWEB2_URL,
+                '/icingaweb2',
+                Config::NOTIFICATIONS_URL,
+                'unix:///run/updated.sock',
+            ],
+        ];
+    }
+
+    #[DataProvider('lockedUrlFields')]
+    public function testLockedUrlUsesStoredValueAndAllowsSavingTheOtherUrl(
+        string $lockedKey,
+        string $storedValue,
+        string $writableKey,
+        string $writableValue,
+    ): void {
+        $discovery = new NotificationsDiscovery(null, null);
+        $form = $this->form($discovery, sourceApiAvailable: false, config: [
+            $lockedKey => new Config(['value' => $storedValue, 'locked' => true]),
+        ]);
+        $lockedField = NotificationsConfigForm::transformKeyForForm($lockedKey);
+        $writableField = NotificationsConfigForm::transformKeyForForm($writableKey);
+        $request = $this->request($discovery, submit: true);
+        $staleValue = 'https://stale.example/' . str_repeat('a', 255);
+        $submittedValues = null;
+        $form->on(NotificationsConfigForm::ON_SUBMIT, function (NotificationsConfigForm $form) use (
+            &$submittedValues,
+        ): void {
+            $submittedValues = $form->getValues();
+        });
+
+        $form->handleRequest($request->withParsedBody(array_replace($request->getParsedBody(), [
+            'use_discovered_socket' => 'n',
+            $lockedField            => $staleValue,
+            $writableField          => $writableValue,
+        ])));
+
+        self::assertTrue($form->isValid());
+        self::assertIsArray($submittedValues);
+        self::assertSame($storedValue, $submittedValues[$lockedKey]);
+        self::assertSame($writableValue, $submittedValues[$writableKey]);
+        $element = $form->getElement($lockedField);
+        self::assertTrue($element->getAttributes()->get('disabled')->getValue());
+        self::assertSame($storedValue, $element->getValue());
+        $html = $element->render();
+        self::assertStringContainsString('disabled', $html);
+        self::assertStringContainsString('value="' . $storedValue . '"', $html);
+        self::assertStringNotContainsString($staleValue, $html);
+    }
+
     protected function form(
         NotificationsDiscovery $discovery,
         bool $sourceApiAvailable = true,
+        array $config = [],
     ): NotificationsConfigForm {
         $form = $this->createPartialMock(NotificationsConfigForm::class, [
             'getClusterOptions',
@@ -197,7 +260,7 @@ class NotificationsConfigFormTest extends TestCase
             static::OTHER_CLUSTER => 'Second Cluster',
         ]);
         $form->expects(self::once())->method('getDiscovery')->willReturn($discovery);
-        $form->expects(self::once())->method('getKConfig')->willReturn([]);
+        $form->expects(self::once())->method('getKConfig')->willReturn($config);
         $form->expects(self::once())->method('hasSourceApi')->willReturn($sourceApiAvailable);
 
         return $form;

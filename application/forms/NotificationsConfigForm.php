@@ -210,6 +210,19 @@ class NotificationsConfigForm extends CompatForm
         );
 
         $kconfig = $this->getKConfig($clusterUuid);
+        $urlField = static::transformKeyForForm(KConfig::NOTIFICATIONS_URL);
+        $webUrlField = static::transformKeyForForm(KConfig::NOTIFICATIONS_ICINGAWEB2_URL);
+        $urlLocked = $kconfig[KConfig::NOTIFICATIONS_URL]->locked ?? false;
+        $webUrlLocked = $kconfig[KConfig::NOTIFICATIONS_ICINGAWEB2_URL]->locked ?? false;
+
+        // Disabled elements still accept populated values unless cleared before registration.
+        if ($urlLocked) {
+            $this->clearPopulatedValue($urlField);
+        }
+
+        if ($webUrlLocked) {
+            $this->clearPopulatedValue($webUrlField);
+        }
 
         $sourceApiAvailable = $this->hasSourceApi();
         $sourceApiRequired = $this->translate(
@@ -221,7 +234,7 @@ class NotificationsConfigForm extends CompatForm
             : NotificationsUrl::fromSocketPath($discovery->socketPath);
         $confirmation = $discovery->getConfirmation($clusterUuid);
         $assistanceAvailable = $sourceApiAvailable && $confirmation !== null
-            && ! ($kconfig[KConfig::NOTIFICATIONS_URL]->locked ?? false)
+            && ! $urlLocked
             && (
                 ! ($kconfig[KConfig::NOTIFICATIONS_USERNAME]->locked ?? false)
                 || ($kconfig[KConfig::NOTIFICATIONS_USERNAME]->value ?? '') === ''
@@ -254,7 +267,6 @@ class NotificationsConfigForm extends CompatForm
         }
 
         $previewMatches = $assistanceAvailable && $this->discoveryConfirmation === $confirmation;
-        $urlField = static::transformKeyForForm(KConfig::NOTIFICATIONS_URL);
         if (! $previewMatches) {
             $this->clearPopulatedValue('use_discovered_socket');
             if ($this->discoveryConfirmation !== null) {
@@ -274,7 +286,7 @@ class NotificationsConfigForm extends CompatForm
 
         $this->addElement('text', $urlField, [
             'label'       => $this->translate('Icinga Notifications URL'),
-            'disabled'    => $kconfig[KConfig::NOTIFICATIONS_URL]->locked ?? false,
+            'disabled'    => $urlLocked,
             'readonly'    => $previewMatches,
             'value'       => $kconfig[KConfig::NOTIFICATIONS_URL]->value ?? null,
             'placeholder' => $sourceApiAvailable ? 'http://localhost:5680' : 'unix:///absolute/path',
@@ -282,7 +294,7 @@ class NotificationsConfigForm extends CompatForm
                 'Use an HTTP(S) URL or unix:///absolute/path. Leave blank to turn off notifications.'
                 . ' Restart Icinga for Kubernetes after saving changes.',
             ),
-            'validators'  => [
+            'validators'  => $urlLocked ? [] : [
                 'Callback' => function (
                     $value,
                     CallbackValidator $validator,
@@ -321,7 +333,7 @@ class NotificationsConfigForm extends CompatForm
 
         if (
             $sourceApiAvailable
-            && ! ($kconfig[KConfig::NOTIFICATIONS_URL]->locked ?? false)
+            && ! $urlLocked
             && ($kconfig[KConfig::NOTIFICATIONS_PASSWORD]->value ?? '') !== ''
         ) {
             $httpUser = ($kconfig[KConfig::NOTIFICATIONS_USERNAME]->locked ?? false)
@@ -353,12 +365,12 @@ class NotificationsConfigForm extends CompatForm
             }
         }
 
-        $this->addElement('text', static::transformKeyForForm(KConfig::NOTIFICATIONS_ICINGAWEB2_URL), [
+        $this->addElement('text', $webUrlField, [
             'label'       => $this->translate('Icinga Web URL'),
-            'disabled'    => $kconfig[KConfig::NOTIFICATIONS_ICINGAWEB2_URL]->locked ?? false,
+            'disabled'    => $webUrlLocked,
             'value'       => $kconfig[KConfig::NOTIFICATIONS_ICINGAWEB2_URL]->value ?? $this->getIcingaWeb2Url(),
             'description' => $this->translate('Icinga Web URL.'),
-            'validators'  => [
+            'validators'  => $webUrlLocked ? [] : [
                 'Callback' => function ($value, CallbackValidator $validator): bool {
                     $components = parse_url($value);
                     if ($components === false || ! isset($components['scheme'], $components['host'])) {
