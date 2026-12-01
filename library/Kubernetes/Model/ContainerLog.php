@@ -23,7 +23,7 @@ class ContainerLog extends Model
         ]));
 
         $behaviors->add(new MillisecondTimestamp([
-            'last_update'
+            'chunk_start'
         ]));
     }
 
@@ -40,7 +40,8 @@ class ContainerLog extends Model
     {
         return [
             'last_update' => $this->translate('Last Update'),
-            'logs'        => $this->translate('Logs')
+            'chunk_start' => $this->translate('Chunk Start'),
+            'logs'        => $this->translate('Logs'),
         ];
     }
 
@@ -48,13 +49,14 @@ class ContainerLog extends Model
     {
         return [
             'last_update',
+            'chunk_start',
             'logs'
         ];
     }
 
     public function getKeyName(): array
     {
-        return ['container_uuid', 'pod_uuid'];
+        return ['container_uuid', 'chunk_start'];
     }
 
     public function getTableName(): string
