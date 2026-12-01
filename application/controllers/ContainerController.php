@@ -23,7 +23,6 @@ class ContainerController extends Controller
 
         /** @var Container $container */
         $container = Container::on(Database::connection())
-            ->with('log')
             ->filter(Filter::equal('uuid', $uuidBytes))
             ->first();
 
