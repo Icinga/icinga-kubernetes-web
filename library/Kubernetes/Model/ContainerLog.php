@@ -30,7 +30,8 @@ class ContainerLog extends Model
 
     public function createRelations(Relations $relations): void
     {
-        $relations->belongsTo('sidecar_container', SidecarContainer::class);
+        $relations->belongsTo('sidecar_container', SidecarContainer::class)
+            ->setCandidateKey('container_uuid');
 
         $relations->belongsTo('container', Container::class);
 
