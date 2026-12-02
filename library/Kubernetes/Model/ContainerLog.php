@@ -10,6 +10,7 @@ use ipl\Orm\Behavior\MillisecondTimestamp;
 use ipl\Orm\Behaviors;
 use ipl\Orm\Model;
 use ipl\Orm\Relations;
+use ipl\Sql\Expression;
 
 class ContainerLog extends Model
 {
@@ -51,7 +52,7 @@ class ContainerLog extends Model
         return [
             'last_update',
             'chunk_start',
-            'logs'
+            'logs' => new Expression("IF(sealed = 'y', UNCOMPRESS(logs), logs)"),
         ];
     }
 
