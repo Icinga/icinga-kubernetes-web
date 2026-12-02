@@ -38,6 +38,11 @@ abstract class Links
         return Url::fromPath('kubernetes/container', ['id' => (string) Uuid::fromBytes($container->uuid)]);
     }
 
+    public static function containerLogs(Container $container): Url
+    {
+        return Url::fromPath('kubernetes/container/logs', ['id' => (string) Uuid::fromBytes($container->uuid)]);
+    }
+
     public static function cronjob(CronJob $cronjob): Url
     {
         return Url::fromPath('kubernetes/cronjob', ['id' => (string) Uuid::fromBytes($cronjob->uuid)]);

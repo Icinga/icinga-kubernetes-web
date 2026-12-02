@@ -6,6 +6,7 @@ namespace Icinga\Module\Kubernetes\Web\Detail;
 
 use DateTime;
 use Icinga\Module\Kubernetes\Common\Icons;
+use Icinga\Module\Kubernetes\Common\Links;
 use Icinga\Module\Kubernetes\Model\Container;
 use Icinga\Module\Kubernetes\Web\Widget\ContainerLogs;
 use Icinga\Module\Kubernetes\Web\Widget\Details;
@@ -93,6 +94,9 @@ class ContainerDetail extends BaseHtmlElement
         }
         $this->addHtml($state);
 
-        $this->addHtml(new ContainerLogs($this->container->log));
+        $this->addHtml(new ContainerLogs(
+            $this->container->log,
+            Links::containerLogs($this->container),
+        ));
     }
 }
