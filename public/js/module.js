@@ -24,6 +24,21 @@
             let doughnutChartStates = event.target.querySelectorAll('.doughnut-chart-states');
             let doughnutChartRequestLimits = event.target.querySelectorAll('.doughnut-chart-request-limit');
 
+            let _this = event.data.self;
+            for (let logs of event.target.querySelectorAll('.logs > [data-logs-url]')) {
+                // Only load once when reaching the top, not on every scroll event while being there
+                let wasNearTop = false;
+                logs.addEventListener('scroll', () => {
+                    let nearTop = _this.isNearTop(logs);
+                    if (nearTop && ! wasNearTop) {
+                        _this.loadOlderLogs(logs);
+                    }
+
+                    wasNearTop = nearTop;
+                }, {passive: true});
+                _this.loadOlderLogs(logs);
+            }
+
             for (let lineChart of lineCharts) {
                 let labelTimestamps = lineChart.dataset.labels.split(', ');
                 let labels = [];
@@ -321,6 +336,68 @@
                     }
                 );
             }
+        }
+
+        /**
+         * Whether the logs are scrolled near the top
+         *
+         * @param {HTMLElement} logs
+         *
+         * @returns {boolean}
+         */
+        isNearTop(logs) {
+            // A detached or hidden box has no dimensions and would always appear near the top, loading all chunks
+            if (! logs.isConnected || logs.clientHeight === 0) {
+                return false;
+            }
+
+            // scrollTop is 0 at the bottom and negative upwards due to column-reverse
+            return logs.scrollHeight - logs.clientHeight - Math.abs(logs.scrollTop) <= 200;
+        }
+
+        /**
+         * Prepend the previous log chunk if the user scrolled near the top or the logs don't fill the box yet
+         *
+         * The box uses column-reverse, so it stays anchored at the bottom and prepending doesn't move the view.
+         *
+         * @param {HTMLElement} logs
+         */
+        loadOlderLogs(logs) {
+            if (logs.dataset.loading || ! logs.dataset.logsBefore || ! this.isNearTop(logs)) {
+                return;
+            }
+
+            logs.dataset.loading = '';
+            let url = new URL(logs.dataset.logsUrl, window.location.origin);
+            url.searchParams.set('before', logs.dataset.logsBefore);
+
+            fetch(url, {headers: {'X-Requested-With': 'XMLHttpRequest'}})
+                .then(response => {
+                    if (! response.ok) {
+                        throw new Error(response.statusText);
+                    }
+
+                    let before = response.headers.get('X-Logs-Before');
+                    return response.text().then(text => {
+                        if (before) {
+                            logs.dataset.logsBefore = before;
+                        } else {
+                            delete logs.dataset.logsBefore;
+                        }
+
+                        if (text !== '') {
+                            logs.prepend(text);
+                        }
+                    });
+                })
+                .then(() => {
+                    delete logs.dataset.loading;
+                    this.loadOlderLogs(logs);
+                })
+                .catch(error => {
+                    delete logs.dataset.loading;
+                    console.error('Failed to load older logs:', error);
+                });
         }
     }
 
