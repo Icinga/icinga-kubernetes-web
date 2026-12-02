@@ -8,7 +8,7 @@ namespace Icinga\Module\Kubernetes\Web\Detail;
 use DateTime;
 use Icinga\Module\Kubernetes\Common\Icons;
 use Icinga\Module\Kubernetes\Model\Container;
-use Icinga\Module\Kubernetes\Model\ContainerLog;
+use Icinga\Module\Kubernetes\Web\Widget\ContainerLogs;
 use Icinga\Module\Kubernetes\Web\Widget\Details;
 use Icinga\Module\Kubernetes\Web\Widget\DetailState;
 use Icinga\Module\Kubernetes\Web\Widget\IcingaStateReason\IcingaStateReason;
@@ -94,14 +94,6 @@ class ContainerDetail extends BaseHtmlElement
         }
         $this->addHtml($state);
 
-        if ($this->container->log instanceof ContainerLog) {
-            // Does not seem to work for Sidecar and Init containers.
-            $this->addHtml(new HtmlElement(
-                'section',
-                new Attributes(['class' => 'logs']),
-                new HtmlElement('h2', null, new Text($this->translate('Logs'))),
-                new HtmlElement('p', null, new Text($this->container->log->logs))
-            ));
-        }
+        $this->addHtml(new ContainerLogs($this->container->log));
     }
 }
