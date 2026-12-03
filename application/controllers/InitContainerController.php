@@ -5,6 +5,7 @@
 
 namespace Icinga\Module\Kubernetes\Controllers;
 
+use Icinga\Module\Kubernetes\Common\ContainerLogsAction;
 use Icinga\Module\Kubernetes\Common\Database;
 use Icinga\Module\Kubernetes\Model\InitContainer;
 use Icinga\Module\Kubernetes\Web\Controller\Controller;
@@ -14,6 +15,8 @@ use Ramsey\Uuid\Uuid;
 
 class InitContainerController extends Controller
 {
+    use ContainerLogsAction;
+
     public function indexAction(): void
     {
         $this->addTitleTab($this->translate('Init Container'));
@@ -31,5 +34,10 @@ class InitContainerController extends Controller
         }
 
         $this->addContent(new InitContainerDetail($initContainer));
+    }
+
+    protected function getContainerModel(): string
+    {
+        return InitContainer::class;
     }
 }

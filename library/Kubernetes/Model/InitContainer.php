@@ -33,6 +33,9 @@ class InitContainer extends Model
 
     public function createRelations(Relations $relations): void
     {
+        $relations->hasMany('log', ContainerLog::class)
+            ->setForeignKey('container_uuid');
+
         $relations->belongsTo('pod', Pod::class);
     }
 
