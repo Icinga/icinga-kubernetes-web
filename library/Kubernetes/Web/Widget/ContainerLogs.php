@@ -73,6 +73,7 @@ class ContainerLogs extends BaseHtmlElement
         $this->addHtml(new HtmlElement(
             'p',
             new Attributes([
+                'tabindex'         => 0,
                 'data-logs-url'    => $this->url,
                 'data-logs-before' => $before?->format('U.v'),
             ]),

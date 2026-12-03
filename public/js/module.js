@@ -77,6 +77,22 @@
             // MutationObserver
 
             this.on('rendered', '#main > .container', this.onRendered, this);
+            this.on('column-moved', this.onColumnMoved, this);
+        }
+
+        onColumnMoved(event, sourceId) {
+            // The logs moved to another column, but the suspension stayed on the column they were moved out of
+            const source = document.getElementById(sourceId);
+            if (source !== null) {
+                Icinga.Kubernetes.enableAutorefresh(source, 'logs');
+            }
+
+            Icinga.Kubernetes.enableAutorefresh(event.target, 'logs');
+            for (let logs of event.target.querySelectorAll('.logs > [data-logs-url]')) {
+                if (document.activeElement === logs || Math.abs(logs.scrollTop) >= 1) {
+                    Icinga.Kubernetes.disableAutorefresh(logs, 'logs');
+                }
+            }
         }
 
         onRendered(event, autorefresh, scripted, autosubmit) {
@@ -90,7 +106,35 @@
             let doughnutChartRequestLimits = event.target.querySelectorAll('.doughnut-chart-request-limit');
 
             let _this = event.data.self;
+
+            // If the whole container or the logs were rendered, the new content replaced any logs the auto-refresh was
+            // suspended for, and new logs start unscrolled. Other partial renders leave the logs and their scroll as is.
+            if (event.target.matches('.container') || event.target.querySelector('.logs') !== null) {
+                Icinga.Kubernetes.enableAutorefresh(event.target, 'logs');
+            }
+
             for (let logs of event.target.querySelectorAll('.logs > [data-logs-url]')) {
+                let focused = false;
+                let toggleAutorefresh = () => {
+                    // The container is looked up each time, as the logs move to another one if a column is moved
+                    if (focused || Math.abs(logs.scrollTop) >= 1) {
+                        Icinga.Kubernetes.disableAutorefresh(logs, 'logs');
+                    } else {
+                        // The next auto-refresh renders only the latest chunks again, which discards the older ones
+                        // loaded on scroll up. They have to be fetched again if the user scrolls up once more.
+                        Icinga.Kubernetes.enableAutorefresh(logs, 'logs');
+                    }
+                };
+
+                logs.addEventListener('focus', () => {
+                    focused = true;
+                    toggleAutorefresh();
+                });
+                logs.addEventListener('blur', () => {
+                    focused = false;
+                    toggleAutorefresh();
+                });
+
                 // Only load once when reaching the top, not on every scroll event while being there
                 let wasNearTop = false;
                 logs.addEventListener('scroll', () => {
@@ -100,7 +144,9 @@
                     }
 
                     wasNearTop = nearTop;
+                    toggleAutorefresh();
                 }, {passive: true});
+
                 _this.loadOlderLogs(logs);
             }
 
