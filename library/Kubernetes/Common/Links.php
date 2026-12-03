@@ -73,6 +73,14 @@ abstract class Links
         return Url::fromPath('kubernetes/init-container', ['id' => (string) Uuid::fromBytes($initContainer->uuid)]);
     }
 
+    public static function initcontainerLogs(InitContainer $initContainer): Url
+    {
+        return Url::fromPath(
+            'kubernetes/init-container/logs',
+            ['id' => (string) Uuid::fromBytes($initContainer->uuid)],
+        );
+    }
+
     public static function job(Job $job): Url
     {
         return Url::fromPath('kubernetes/job', ['id' => (string) Uuid::fromBytes($job->uuid)]);
