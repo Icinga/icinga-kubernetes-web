@@ -35,7 +35,7 @@ class ContainerLogs extends BaseHtmlElement
     public function __construct(
         /** @var Query $logs The container's {@see \Icinga\Module\Kubernetes\Model\ContainerLog} query */
         protected Query $logs,
-        /** @var Url $url The URL of the container's log action */
+        /** @var Url $url The URL of the container's log action. */
         protected Url $url,
     ) {
     }

@@ -34,6 +34,9 @@ class ContainerLog extends Model
         $relations->belongsTo('sidecar_container', SidecarContainer::class)
             ->setCandidateKey('container_uuid');
 
+        $relations->belongsTo('init_container', InitContainer::class)
+            ->setCandidateKey('container_uuid');
+
         $relations->belongsTo('container', Container::class);
 
         $relations->belongsTo('pod', Pod::class);
