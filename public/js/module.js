@@ -5,6 +5,71 @@
 
     "use strict";
 
+    /**
+     * Get the keys `data-suspend-autorefresh` of the given container holds
+     *
+     * @param {Element} container
+     *
+     * @return {string[]}
+     */
+    function getSuspendKeys(container) {
+        return (container.dataset.suspendAutorefresh || '').split(' ').filter(Boolean);
+    }
+
+    Icinga.Kubernetes = {
+        /**
+         * Suspend the auto-refresh of the given element's container on behalf of the given key
+         *
+         * Every suspender uses its own key, so it can only lift its own suspension and not one of others.
+         *
+         * @param {Element} element
+         * @param {string} key
+         *
+         * @return {?Element} The container
+         */
+        disableAutorefresh(element, key) {
+            const container = element.closest('.container');
+            if (container === null) {
+                return null;
+            }
+
+            const keys = getSuspendKeys(container);
+            if (! keys.includes(key)) {
+                keys.push(key);
+                container.dataset.suspendAutorefresh = keys.join(' ');
+            }
+
+            return container;
+        },
+
+        /**
+         * Lift the suspension of the auto-refresh of the given element's container held by the given key
+         *
+         * The auto-refresh is only enabled again once no key holds a suspension anymore.
+         *
+         * @param {Element} element
+         * @param {string} key
+         */
+        enableAutorefresh(element, key) {
+            const container = element.closest('.container');
+            if (container === null) {
+                return;
+            }
+
+            const keys = getSuspendKeys(container);
+            if (! keys.includes(key)) {
+                return;
+            }
+
+            const remaining = keys.filter(k => k !== key);
+            if (remaining.length > 0) {
+                container.dataset.suspendAutorefresh = remaining.join(' ');
+            } else {
+                delete container.dataset.suspendAutorefresh;
+            }
+        }
+    };
+
     class IcingaKubernetes extends Icinga.EventListener {
         constructor(icinga) {
             super(icinga);
