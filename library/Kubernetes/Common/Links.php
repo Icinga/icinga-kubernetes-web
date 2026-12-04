@@ -140,6 +140,14 @@ abstract class Links
         );
     }
 
+    public static function sidecarcontainerLogs(SidecarContainer $sidecarContainer): Url
+    {
+        return Url::fromPath(
+            'kubernetes/sidecar-container/logs',
+            ['id' => (string) Uuid::fromBytes($sidecarContainer->uuid)],
+        );
+    }
+
     public static function statefulset(StatefulSet $statefulSet): Url
     {
         return Url::fromPath('kubernetes/statefulset', ['id' => (string) Uuid::fromBytes($statefulSet->uuid)]);

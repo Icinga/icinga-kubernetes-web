@@ -4,6 +4,7 @@
 
 namespace Icinga\Module\Kubernetes\Controllers;
 
+use Icinga\Module\Kubernetes\Common\ContainerLogsAction;
 use Icinga\Module\Kubernetes\Common\Database;
 use Icinga\Module\Kubernetes\Model\SidecarContainer;
 use Icinga\Module\Kubernetes\Web\Controller\Controller;
@@ -13,6 +14,8 @@ use Ramsey\Uuid\Uuid;
 
 class SidecarContainerController extends Controller
 {
+    use ContainerLogsAction;
+
     public function indexAction(): void
     {
         $this->addTitleTab($this->translate('Sidecar Container'));
@@ -30,5 +33,10 @@ class SidecarContainerController extends Controller
         }
 
         $this->addContent(new ContainerDetail($sidecarContainer));
+    }
+
+    protected function getContainerModel(): string
+    {
+        return SidecarContainer::class;
     }
 }
