@@ -4,9 +4,7 @@
 
 namespace Icinga\Module\Kubernetes\Common;
 
-use ipl\Orm\Model;
 use ipl\Stdlib\Filter;
-use Ramsey\Uuid\Uuid;
 
 /**
  * Serves older log chunks of a container, which are loaded on scroll up
@@ -15,12 +13,7 @@ use Ramsey\Uuid\Uuid;
  */
 trait ContainerLogsAction
 {
-    /**
-     * Get the class of the container model whose logs are served
-     *
-     * @return class-string<Model>
-     */
-    abstract protected function getContainerModel(): string;
+    use FetchesContainer;
 
     /**
      * Respond with the newest log chunk that starts before the `before` param as plain text
@@ -32,19 +25,12 @@ trait ContainerLogsAction
         $this->_helper->viewRenderer->setNoRender();
         $this->_helper->layout()->disableLayout();
 
-        $uuidBytes = Uuid::fromString($this->params->getRequired('id'))->getBytes();
         $before = $this->params->getRequired('before');
         if (! is_numeric($before)) {
             $this->httpBadRequest('Parameter "before" must be a numeric timestamp');
         }
 
-        $container = $this->getContainerModel()::on(Database::connection())
-            ->filter(Filter::equal('uuid', $uuidBytes))
-            ->first();
-
-        if ($container === null) {
-            $this->httpNotFound($this->translate('Container not found'));
-        }
+        $container = $this->fetchContainer();
 
         $log = $container->log
             ->filter(Filter::lessThan('chunk_start', $before))
