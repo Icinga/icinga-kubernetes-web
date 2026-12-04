@@ -303,11 +303,20 @@ class PrometheusConfigForm extends CompatForm
                     // Locked values come from the daemon configuration, which also accepts file paths.
                     'validators'  => $keyLocked ? [] : [
                         new PrivateKeyValidator(),
-                        new CallbackValidator(function ($_, CallbackValidator $validator): bool {
-                            if (Form::isEmptyValue($this->getValue(KConfig::PROMETHEUS_CERT))) {
+                        new CallbackValidator(function ($key, CallbackValidator $validator): bool {
+                            $cert = $this->getValue(KConfig::PROMETHEUS_CERT);
+                            if (Form::isEmptyValue($cert)) {
                                 $validator->addMessage(
                                     $this->translate('Either both a client certificate and its private key'
                                         . ' or none of them must be specified'),
+                                );
+
+                                return false;
+                            }
+
+                            if (! openssl_x509_check_private_key($cert, $key)) {
+                                $validator->addMessage(
+                                    $this->translate('The private key does not match the client certificate'),
                                 );
 
                                 return false;
