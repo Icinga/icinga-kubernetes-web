@@ -180,7 +180,7 @@ class PrometheusConfigForm extends CompatForm
                 'label'          => $this->translate('Insecure'),
                 'checkedValue'   => 'true',
                 'uncheckedValue' => 'false',
-                'value'          => $kconfig[KConfig::PROMETHEUS_INSECURE]->value ?? null === 'true',
+                'value'          => $kconfig[KConfig::PROMETHEUS_INSECURE]->value ?? 'false',
                 'disabled'       => $kconfig[KConfig::PROMETHEUS_INSECURE]->locked ?? false,
                 'ignore'         => $kconfig[KConfig::PROMETHEUS_INSECURE]->locked ?? false,
             ]
