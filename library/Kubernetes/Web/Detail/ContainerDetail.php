@@ -5,6 +5,7 @@
 namespace Icinga\Module\Kubernetes\Web\Detail;
 
 use DateTime;
+use Icinga\Module\Kubernetes\Common\Auth;
 use Icinga\Module\Kubernetes\Common\Icons;
 use Icinga\Module\Kubernetes\Common\Links;
 use Icinga\Module\Kubernetes\Model\Container;
@@ -95,11 +96,13 @@ class ContainerDetail extends BaseHtmlElement
         }
         $this->addHtml($state);
 
-        $this->addHtml(new ContainerLogs(
-            $this->container->log,
-            $this->container instanceof SidecarContainer
-                ? Links::sidecarcontainerLogs($this->container)
-                : Links::containerLogs($this->container),
-        ));
+        if (Auth::getInstance()->canShowContainerLogs()) {
+            $this->addHtml(new ContainerLogs(
+                $this->container->log,
+                $this->container instanceof SidecarContainer
+                    ? Links::sidecarcontainerLogs($this->container)
+                    : Links::containerLogs($this->container),
+            ));
+        }
     }
 }
