@@ -26,6 +26,8 @@ trait ContainerLogsAction
         $this->_helper->viewRenderer->setNoRender();
         $this->_helper->layout()->disableLayout();
 
+        $this->assertPermission(Auth::SHOW_CONTAINER_LOGS);
+
         $before = $this->params->getRequired('before');
         if (! is_numeric($before)) {
             $this->httpBadRequest('Parameter "before" must be a numeric timestamp');

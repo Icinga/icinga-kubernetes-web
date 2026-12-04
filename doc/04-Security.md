@@ -28,6 +28,7 @@ all in the **ListController**.
 | Name                                     | Allow...                         |
 |------------------------------------------|----------------------------------|
 | kubernetes/config-maps/show              | to show config maps              |
+| kubernetes/container-logs/show           | to show container logs           |
 | kubernetes/cron-jobs/show                | to show cron jobs                |
 | kubernetes/daemon-sets/show              | to show daemon sets              |
 | kubernetes/deployments/show              | to show deployments              |
