@@ -215,6 +215,11 @@ $this->providePermission(
 );
 
 $this->providePermission(
+    Auth::SHOW_CONTAINER_LOGS,
+    $this->translate('Allow to show container logs')
+);
+
+$this->providePermission(
     Auth::SHOW_CRON_JOBS,
     $this->translate('Allow to show cron jobs')
 );

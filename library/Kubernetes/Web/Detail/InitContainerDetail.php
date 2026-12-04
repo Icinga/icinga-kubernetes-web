@@ -6,6 +6,7 @@
 namespace Icinga\Module\Kubernetes\Web\Detail;
 
 use DateTime;
+use Icinga\Module\Kubernetes\Common\Auth;
 use Icinga\Module\Kubernetes\Common\Links;
 use Icinga\Module\Kubernetes\Model\InitContainer;
 use Icinga\Module\Kubernetes\Web\Widget\ContainerLogs;
@@ -88,9 +89,11 @@ class InitContainerDetail extends BaseHtmlElement
         }
         $this->addHtml($state);
 
-        $this->addHtml(new ContainerLogs(
-            $this->initContainer->log,
-            Links::initcontainerLogs($this->initContainer),
-        ));
+        if (Auth::getInstance()->canShowContainerLogs()) {
+            $this->addHtml(new ContainerLogs(
+                $this->initContainer->log,
+                Links::initcontainerLogs($this->initContainer),
+            ));
+        }
     }
 }
