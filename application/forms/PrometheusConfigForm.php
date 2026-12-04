@@ -295,11 +295,20 @@ class PrometheusConfigForm extends CompatForm
                     'rows'        => 3,
                     'validators'  => [
                         new PrivateKeyValidator(),
-                        new CallbackValidator(function ($_, CallbackValidator $validator): bool {
-                            if ($this->getValue(KConfig::PROMETHEUS_CERT) === null) {
+                        new CallbackValidator(function ($key, CallbackValidator $validator): bool {
+                            $cert = $this->getValue(KConfig::PROMETHEUS_CERT);
+                            if ($cert === null) {
                                 $validator->addMessage(
                                     $this->translate('Either both a client certificate and its private key'
                                         . ' or none of them must be specified'),
+                                );
+
+                                return false;
+                            }
+
+                            if (! openssl_x509_check_private_key($cert, $key)) {
+                                $validator->addMessage(
+                                    $this->translate('The private key does not match the client certificate'),
                                 );
 
                                 return false;
