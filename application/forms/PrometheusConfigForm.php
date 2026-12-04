@@ -219,6 +219,18 @@ class PrometheusConfigForm extends CompatForm
                 'value'          => $kconfig[KConfig::PROMETHEUS_TLS]->value ?? 'false',
                 'disabled'       => $kconfig[KConfig::PROMETHEUS_TLS]->locked ?? false,
                 'ignore'         => $kconfig[KConfig::PROMETHEUS_TLS]->locked ?? false,
+                'validators'     => [new CallbackValidator(function ($_, CallbackValidator $validator): bool {
+                    $url = $this->getValue(KConfig::PROMETHEUS_URL);
+                    if ($url !== null && ! str_starts_with(strtolower($url), 'https://')) {
+                        $validator->addMessage(
+                            $this->translate('Custom TLS requires a URL that starts with "https://"'),
+                        );
+
+                        return false;
+                    }
+
+                    return true;
+                })],
             ],
         );
 
