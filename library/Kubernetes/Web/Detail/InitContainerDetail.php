@@ -5,7 +5,10 @@
 namespace Icinga\Module\Kubernetes\Web\Detail;
 
 use DateTime;
+use Icinga\Module\Kubernetes\Common\Auth;
+use Icinga\Module\Kubernetes\Common\Links;
 use Icinga\Module\Kubernetes\Model\InitContainer;
+use Icinga\Module\Kubernetes\Web\Widget\ContainerLogs;
 use Icinga\Module\Kubernetes\Web\Widget\Details;
 use Icinga\Module\Kubernetes\Web\Widget\DetailState;
 use Icinga\Module\Kubernetes\Web\Widget\IcingaStateReason\IcingaStateReason;
@@ -84,5 +87,12 @@ class InitContainerDetail extends BaseHtmlElement
                 $state->addHtml(new FormattedString('Unknown state %s', [$this->initContainer->state]));
         }
         $this->addHtml($state);
+
+        if (Auth::getInstance()->canShowContainerLogs()) {
+            $this->addHtml(new ContainerLogs(
+                $this->initContainer->log,
+                Links::initcontainerLogs($this->initContainer),
+            ));
+        }
     }
 }

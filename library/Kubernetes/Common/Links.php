@@ -38,6 +38,11 @@ abstract class Links
         return Url::fromPath('kubernetes/container', ['id' => (string) Uuid::fromBytes($container->uuid)]);
     }
 
+    public static function containerLogs(Container $container): Url
+    {
+        return Url::fromPath('kubernetes/container/logs', ['id' => (string) Uuid::fromBytes($container->uuid)]);
+    }
+
     public static function cronjob(CronJob $cronjob): Url
     {
         return Url::fromPath('kubernetes/cronjob', ['id' => (string) Uuid::fromBytes($cronjob->uuid)]);
@@ -66,6 +71,14 @@ abstract class Links
     public static function initcontainer(InitContainer $initContainer): Url
     {
         return Url::fromPath('kubernetes/init-container', ['id' => (string) Uuid::fromBytes($initContainer->uuid)]);
+    }
+
+    public static function initcontainerLogs(InitContainer $initContainer): Url
+    {
+        return Url::fromPath(
+            'kubernetes/init-container/logs',
+            ['id' => (string) Uuid::fromBytes($initContainer->uuid)],
+        );
     }
 
     public static function job(Job $job): Url
@@ -124,6 +137,14 @@ abstract class Links
         return Url::fromPath(
             'kubernetes/sidecar-container',
             ['id' => (string) Uuid::fromBytes($sidecarContainer->uuid)]
+        );
+    }
+
+    public static function sidecarcontainerLogs(SidecarContainer $sidecarContainer): Url
+    {
+        return Url::fromPath(
+            'kubernetes/sidecar-container/logs',
+            ['id' => (string) Uuid::fromBytes($sidecarContainer->uuid)],
         );
     }
 

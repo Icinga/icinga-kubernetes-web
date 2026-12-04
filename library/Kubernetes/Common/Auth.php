@@ -15,6 +15,7 @@ use ipl\Web\Filter\QueryString;
 class Auth
 {
     public const SHOW_CONFIG_MAPS = 'kubernetes/config-maps/show';
+    public const SHOW_CONTAINER_LOGS = 'kubernetes/container-logs/show';
     public const SHOW_CRON_JOBS = 'kubernetes/cron-jobs/show';
     public const SHOW_DAEMON_SETS = 'kubernetes/daemon-sets/show';
     public const SHOW_DEPLOYMENTS = 'kubernetes/deployments/show';
@@ -102,6 +103,16 @@ class Auth
     public function canShowYaml(): bool
     {
         return $this->auth->hasPermission('kubernetes/yaml/show');
+    }
+
+    /**
+     * Checks if the user has the required permissions to show container logs.
+     *
+     * @return bool Returns `true` if the user has necessary permission, otherwise returns `false`.
+     */
+    public function canShowContainerLogs(): bool
+    {
+        return $this->auth->hasPermission(self::SHOW_CONTAINER_LOGS);
     }
 
     /**
