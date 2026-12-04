@@ -9,6 +9,7 @@ use DateTime;
 use Icinga\Module\Kubernetes\Common\Icons;
 use Icinga\Module\Kubernetes\Common\Links;
 use Icinga\Module\Kubernetes\Model\Container;
+use Icinga\Module\Kubernetes\Model\SidecarContainer;
 use Icinga\Module\Kubernetes\Web\Widget\ContainerLogs;
 use Icinga\Module\Kubernetes\Web\Widget\Details;
 use Icinga\Module\Kubernetes\Web\Widget\DetailState;
@@ -97,7 +98,9 @@ class ContainerDetail extends BaseHtmlElement
 
         $this->addHtml(new ContainerLogs(
             $this->container->log,
-            Links::containerLogs($this->container),
+            $this->container instanceof SidecarContainer
+                ? Links::sidecarcontainerLogs($this->container)
+                : Links::containerLogs($this->container),
         ));
     }
 }
