@@ -11,6 +11,9 @@ use Icinga\Module\Kubernetes\Model\Config as KConfig;
 use Icinga\Module\Kubernetes\Web\Widget\ClusterForm;
 use ipl\Html\FormElement\PasswordElement;
 use ipl\Stdlib\Filter;
+use ipl\Validator\CallbackValidator;
+use ipl\Validator\PrivateKeyValidator;
+use ipl\Validator\X509CertValidator;
 use ipl\Web\Common\CalloutType;
 use ipl\Web\Compat\CompatForm;
 use ipl\Web\Compat\DisplayFormElement;
@@ -38,6 +41,10 @@ class PrometheusConfigForm extends CompatForm
             ->filter(Filter::equal('key', [
                 KConfig::PROMETHEUS_URL,
                 KConfig::PROMETHEUS_INSECURE,
+                KConfig::PROMETHEUS_TLS,
+                KConfig::PROMETHEUS_CA,
+                KConfig::PROMETHEUS_CERT,
+                KConfig::PROMETHEUS_KEY,
                 KConfig::PROMETHEUS_USERNAME,
                 KConfig::PROMETHEUS_PASSWORD,
                 KConfig::PROMETHEUS_TOKEN,
@@ -94,6 +101,12 @@ class PrometheusConfigForm extends CompatForm
             $values[KConfig::transformKeyForForm($key)] = null;
         }
 
+        if (! $this->getElement(KConfig::transformKeyForForm(KConfig::PROMETHEUS_TLS))->isChecked()) {
+            $values[KConfig::transformKeyForForm(KConfig::PROMETHEUS_CA)] = null;
+            $values[KConfig::transformKeyForForm(KConfig::PROMETHEUS_CERT)] = null;
+            $values[KConfig::transformKeyForForm(KConfig::PROMETHEUS_KEY)] = null;
+        }
+
         return array_combine(array_map(KConfig::transformKeyForDb(...), array_keys($values)), $values);
     }
 
@@ -138,7 +151,11 @@ class PrometheusConfigForm extends CompatForm
             $this->clearPopulatedValue('old_cluster_uuid');
             $this->clearPopulatedValue(static::AUTH_METHOD);
             $this->clearPopulatedValue('prometheus_url');
-            $this->clearPopulatedValue('prometheus_insecure');
+            $this->clearPopulatedValue(KConfig::transformKeyForForm(KConfig::PROMETHEUS_INSECURE));
+            $this->clearPopulatedValue(KConfig::transformKeyForForm(KConfig::PROMETHEUS_TLS));
+            $this->clearPopulatedValue(KConfig::transformKeyForForm(KConfig::PROMETHEUS_CA));
+            $this->clearPopulatedValue(KConfig::transformKeyForForm(KConfig::PROMETHEUS_CERT));
+            $this->clearPopulatedValue(KConfig::transformKeyForForm(KConfig::PROMETHEUS_KEY));
             $this->clearPopulatedValue('prometheus_username');
             $this->clearPopulatedValue('prometheus_password');
             $this->clearPopulatedValue('prometheus_token');
@@ -177,13 +194,132 @@ class PrometheusConfigForm extends CompatForm
             KConfig::transformKeyForForm(KConfig::PROMETHEUS_INSECURE),
             [
                 'label'          => $this->translate('Insecure'),
+                'description'    => $this->translate('Skip verification of the Prometheus server certificate.'),
                 'checkedValue'   => 'true',
                 'uncheckedValue' => 'false',
-                'value'          => $kconfig[KConfig::PROMETHEUS_INSECURE]->value ?? null === 'true',
+                'value'          => $kconfig[KConfig::PROMETHEUS_INSECURE]->value ?? 'false',
                 'disabled'       => $kconfig[KConfig::PROMETHEUS_INSECURE]->locked ?? false,
                 'ignore'         => $kconfig[KConfig::PROMETHEUS_INSECURE]->locked ?? false,
             ]
         );
+
+        $this->addElement(
+            'checkbox',
+            KConfig::transformKeyForForm(KConfig::PROMETHEUS_TLS),
+            [
+                'class'          => 'autosubmit',
+                'label'          => $this->translate('Use custom TLS'),
+                'description'    => $this->translate(
+                    'Use custom TLS certificates to connect to the Prometheus server.',
+                ),
+                'checkedValue'   => 'true',
+                'uncheckedValue' => 'false',
+                'value'          => $kconfig[KConfig::PROMETHEUS_TLS]->value ?? 'false',
+                'disabled'       => $kconfig[KConfig::PROMETHEUS_TLS]->locked ?? false,
+                'ignore'         => $kconfig[KConfig::PROMETHEUS_TLS]->locked ?? false,
+                'validators'     => [new CallbackValidator(function ($_, CallbackValidator $validator): bool {
+                    $url = $this->getValue(KConfig::PROMETHEUS_URL);
+                    if ($url !== null && ! str_starts_with(strtolower($url), 'https://')) {
+                        $validator->addMessage(
+                            $this->translate('Custom TLS requires a URL that starts with "https://"'),
+                        );
+
+                        return false;
+                    }
+
+                    return true;
+                })],
+            ],
+        );
+
+        if ($this->getElement(KConfig::transformKeyForForm(KConfig::PROMETHEUS_TLS))->isChecked()) {
+            $this->addHtml(new DisplayFormElement(new Callout(CalloutType::Info, $this->translate(
+                'To use certificate and key files instead, set "ca", "cert" and "key"'
+                . ' in the Prometheus section of the daemon configuration.',
+            ))));
+
+            $this->addElement(
+                'textarea',
+                KConfig::transformKeyForForm(KConfig::PROMETHEUS_CA),
+                [
+                    'label'       => $this->translate('CA Certificate'),
+                    'description' => $this->translate(
+                        'Verify the Prometheus server using this PEM-encoded CA certificate.'
+                        . ' If empty, the system\'s CA certificates are used.',
+                    ),
+                    'value'       => $kconfig[KConfig::PROMETHEUS_CA]->value ?? null,
+                    'disabled'    => $kconfig[KConfig::PROMETHEUS_CA]->locked ?? false,
+                    'ignore'      => $kconfig[KConfig::PROMETHEUS_CA]->locked ?? false,
+                    'rows'        => 3,
+                    'validators'  => [new X509CertValidator()]
+                ],
+            );
+
+            $this->addElement(
+                'textarea',
+                KConfig::transformKeyForForm(KConfig::PROMETHEUS_CERT),
+                [
+                    'label'       => $this->translate('Client Certificate'),
+                    'description' => $this->translate('Authenticate using this PEM-encoded client certificate.'),
+                    'value'       => $kconfig[KConfig::PROMETHEUS_CERT]->value ?? null,
+                    'disabled'    => $kconfig[KConfig::PROMETHEUS_CERT]->locked ?? false,
+                    'ignore'      => $kconfig[KConfig::PROMETHEUS_CERT]->locked ?? false,
+                    'rows'        => 3,
+                    'validators'  => [
+                        new X509CertValidator(),
+                        new CallbackValidator(function ($_, CallbackValidator $validator): bool {
+                            if ($this->getValue(KConfig::PROMETHEUS_KEY) === null) {
+                                $validator->addMessage(
+                                    $this->translate('Either both a client certificate and its private key'
+                                        . ' or none of them must be specified'),
+                                );
+
+                                return false;
+                            }
+
+                            return true;
+                        }),
+                    ],
+                ],
+            );
+
+            $this->addElement(
+                'textarea',
+                KConfig::transformKeyForForm(KConfig::PROMETHEUS_KEY),
+                [
+                    'label'       => $this->translate('Client Key'),
+                    'description' => $this->translate('Authenticate using this PEM-encoded private key.'),
+                    'value'       => $kconfig[KConfig::PROMETHEUS_KEY]->value ?? null,
+                    'disabled'    => $kconfig[KConfig::PROMETHEUS_KEY]->locked ?? false,
+                    'ignore'      => $kconfig[KConfig::PROMETHEUS_KEY]->locked ?? false,
+                    'rows'        => 3,
+                    'validators'  => [
+                        new PrivateKeyValidator(),
+                        new CallbackValidator(function ($key, CallbackValidator $validator): bool {
+                            $cert = $this->getValue(KConfig::PROMETHEUS_CERT);
+                            if ($cert === null) {
+                                $validator->addMessage(
+                                    $this->translate('Either both a client certificate and its private key'
+                                        . ' or none of them must be specified'),
+                                );
+
+                                return false;
+                            }
+
+                            if (! openssl_x509_check_private_key($cert, $key)) {
+                                $validator->addMessage(
+                                    $this->translate('The private key does not match the client certificate'),
+                                );
+
+                                return false;
+                            }
+
+                            return true;
+                        }),
+                    ],
+                ],
+            );
+        }
 
         $usernameLocked = $kconfig[KConfig::PROMETHEUS_USERNAME]->locked ?? false;
         $passwordLocked = $kconfig[KConfig::PROMETHEUS_PASSWORD]->locked ?? false;
