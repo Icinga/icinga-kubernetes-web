@@ -178,6 +178,7 @@ class PrometheusConfigForm extends CompatForm
             KConfig::transformKeyForForm(KConfig::PROMETHEUS_INSECURE),
             [
                 'label'          => $this->translate('Insecure'),
+                'description'    => $this->translate('Skip verification of the Prometheus server certificate.'),
                 'checkedValue'   => 'true',
                 'uncheckedValue' => 'false',
                 'value'          => $kconfig[KConfig::PROMETHEUS_INSECURE]->value ?? 'false',
