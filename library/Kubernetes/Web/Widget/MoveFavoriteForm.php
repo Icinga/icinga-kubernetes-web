@@ -60,13 +60,14 @@ class MoveFavoriteForm extends Form
     {
         $favoriteUuid = Uuid::fromString($this->getValue('uuid'))->getBytes();
         $newPriority = $this->getValue('priority');
+        $username = Auth::getInstance()->getUser()->getUsername();
 
         /** @var ?Favorite $favorite */
         $favorite = Favorite::on($this->db)
             ->columns(['kind', 'priority'])
             ->filter(Filter::all(
                 Filter::equal('resource_uuid', $favoriteUuid),
-                Filter::equal('username', Auth::getInstance()->getUser()->getUsername())
+                Filter::equal('username', $username)
             ))
             ->first();
         if ($favorite === null) {
@@ -82,7 +83,11 @@ class MoveFavoriteForm extends Form
             $this->kind = $favorite->kind;
 
             // Free up the current priority used by the favorite in question
-            $this->db->update('favorite', ['priority' => null], ['resource_uuid = ?' => $favoriteUuid]);
+            $this->db->update(
+                'favorite',
+                ['priority' => null],
+                ['resource_uuid = ?' => $favoriteUuid, 'username = ?' => $username]
+            );
 
             // Update the priorities of the favorites that are affected by the move
             if ($newPriority < $favorite->priority) {
@@ -92,6 +97,7 @@ class MoveFavoriteForm extends Form
                         ->from('favorite')
                         ->where([
                             'kind = ?'      => $favorite->kind,
+                            'username = ?'  => $username,
                             'priority >= ?' => $newPriority,
                             'priority < ?'  => $favorite->priority
                         ])
@@ -101,7 +107,7 @@ class MoveFavoriteForm extends Form
                     $this->db->update(
                         'favorite',
                         ['priority' => new Expression('priority + 1')],
-                        ['resource_uuid = ?' => $affectedFavorite->resource_uuid]
+                        ['resource_uuid = ?' => $affectedFavorite->resource_uuid, 'username = ?' => $username]
                     );
                 }
             } elseif ($newPriority > $favorite->priority) {
@@ -111,6 +117,7 @@ class MoveFavoriteForm extends Form
                         ->from('favorite')
                         ->where([
                             'kind = ?'      => $favorite->kind,
+                            'username = ?'  => $username,
                             'priority > ?'  => $favorite->priority,
                             'priority <= ?' => $newPriority
                         ])
@@ -120,13 +127,17 @@ class MoveFavoriteForm extends Form
                     $this->db->update(
                         'favorite',
                         ['priority' => new Expression('priority - 1')],
-                        ['resource_uuid = ?' => $affectedFavorite->resource_uuid]
+                        ['resource_uuid = ?' => $affectedFavorite->resource_uuid, 'username = ?' => $username]
                     );
                 }
             }
 
             // Now insert the favorite at the new priority
-            $this->db->update('favorite', ['priority' => $newPriority], ['resource_uuid = ?' => $favoriteUuid]);
+            $this->db->update(
+                'favorite',
+                ['priority' => $newPriority],
+                ['resource_uuid = ?' => $favoriteUuid, 'username = ?' => $username]
+            );
 
             if ($transactionStarted) {
                 $this->db->commitTransaction();
