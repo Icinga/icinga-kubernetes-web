@@ -1,4 +1,5 @@
-/* Icinga for Kubernetes Web | (c) 2025 Icinga GmbH | AGPLv3 */
+// SPDX-FileCopyrightText: 2025 Icinga GmbH <https://icinga.com>
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 (function (Icinga) {
 
