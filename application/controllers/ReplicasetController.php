@@ -1,6 +1,7 @@
 <?php
 
-/* Icinga for Kubernetes Web | (c) 2023 Icinga GmbH | AGPLv3 */
+// SPDX-FileCopyrightText: 2023 Icinga GmbH <https://icinga.com>
+// SPDX-License-Identifier: AGPL-3.0-or-later
 
 namespace Icinga\Module\Kubernetes\Controllers;
 
