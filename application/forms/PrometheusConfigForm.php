@@ -221,7 +221,8 @@ class PrometheusConfigForm extends CompatForm
                 'ignore'         => $kconfig[KConfig::PROMETHEUS_TLS]->locked ?? false,
                 'validators'     => [new CallbackValidator(function ($_, CallbackValidator $validator): bool {
                     $url = $this->getValue(KConfig::PROMETHEUS_URL);
-                    if ($url !== null && ! str_starts_with(strtolower($url), 'https://')) {
+                    // Without a URL, the daemon auto-detects an http:// URL and ignores the certificates.
+                    if ($url === null || ! str_starts_with(strtolower($url), 'https://')) {
                         $validator->addMessage(
                             $this->translate('Custom TLS requires a URL that starts with "https://"'),
                         );
