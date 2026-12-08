@@ -240,6 +240,7 @@ abstract class Factory
             'persistentvolumeclaim' => PersistentVolumeClaim::on($database),
             'pod'                   => Pod::on($database),
             'replicaset'            => ReplicaSet::on($database),
+            'secret'                => Secret::on($database),
             'service'               => Service::on($database),
             'statefulset'           => StatefulSet::on($database),
             default                 => null
