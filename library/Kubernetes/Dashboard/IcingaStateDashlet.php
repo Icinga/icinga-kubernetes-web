@@ -33,6 +33,9 @@ class IcingaStateDashlet extends Dashlet
             'count' => new Expression('COUNT(*)')
         ]);
 
+        // PostgreSQL rejects ORDER BY columns that are neither grouped nor
+        // aggregated.
+        $q->disableDefaultSort();
         $q->getSelectBase()->groupBy('icinga_state');
 
         $counts = array_fill_keys(
