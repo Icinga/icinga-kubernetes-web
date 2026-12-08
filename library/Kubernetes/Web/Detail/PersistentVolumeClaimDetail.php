@@ -7,10 +7,8 @@ namespace Icinga\Module\Kubernetes\Web\Detail;
 
 use Icinga\Module\Kubernetes\Common\AccessModes;
 use Icinga\Module\Kubernetes\Common\Auth;
-use Icinga\Module\Kubernetes\Common\Database;
 use Icinga\Module\Kubernetes\Common\ResourceDetails;
 use Icinga\Module\Kubernetes\Common\ViewMode;
-use Icinga\Module\Kubernetes\Model\Event;
 use Icinga\Module\Kubernetes\Model\PersistentVolumeClaim;
 use Icinga\Module\Kubernetes\Model\PersistentVolumeClaimCondition;
 use Icinga\Module\Kubernetes\Model\Pod;
@@ -26,7 +24,6 @@ use ipl\Html\BaseHtmlElement;
 use ipl\Html\HtmlElement;
 use ipl\Html\Text;
 use ipl\I18n\Translation;
-use ipl\Stdlib\Filter;
 use ipl\Web\Widget\EmptyState;
 use Ramsey\Uuid\Uuid;
 
@@ -88,18 +85,6 @@ class PersistentVolumeClaimDetail extends BaseHtmlElement
                     Pod::on(Database::connection())
                         ->filter(Filter::equal('pod.pvc.uuid', (string) Uuid::fromBytes($this->pvc->uuid)))
                 )))
-                    ->setViewMode(ViewMode::Common)
-                    ->setCollapsible()
-            ));
-        }
-
-        if (Auth::getInstance()->hasPermission(Auth::SHOW_EVENTS)) {
-            $this->addHtml(new HtmlElement(
-                'section',
-                null,
-                new HtmlElement('h2', null, new Text($this->translate('Events'))),
-                (new ResourceList(Event::on(Database::connection())
-                    ->filter(Filter::equal('reference_uuid', $this->pvc->uuid))))
                     ->setViewMode(ViewMode::Common)
                     ->setCollapsible()
             ));
