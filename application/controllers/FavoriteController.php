@@ -47,7 +47,7 @@ class FavoriteController extends Controller
                     $db->insert(
                         'favorite',
                         [
-                            'resource_uuid' => $uuid,
+                            'resource_uuid' => Database::binary($uuid, $db),
                             'kind'          => $kind,
                             'username'      => $username,
                             'priority'      => ($highestPriorityFavorite?->priority ?? -1) + 1,
@@ -94,7 +94,7 @@ class FavoriteController extends Controller
                     $db->delete(
                         'favorite',
                         [
-                            'resource_uuid = ?' => $uuid,
+                            'resource_uuid = ?' => Database::binary($uuid, $db),
                             'username = ?'      => $username,
                         ]
                     );
@@ -114,7 +114,10 @@ class FavoriteController extends Controller
                         $db->update(
                             'favorite',
                             ['priority' => new Expression('priority - 1')],
-                            ['resource_uuid = ?' => $favorite->resource_uuid, 'username = ?' => $favorite->username]
+                            [
+                                'resource_uuid = ?' => Database::binary($favorite->resource_uuid, $db),
+                                'username = ?'      => $favorite->username,
+                            ]
                         );
                     }
 

@@ -110,9 +110,10 @@ class ConfigController extends Controller
                 try {
                     Database::connection()->transaction(function (Connection $db) use ($values, $clusterUuid) {
                         $key = $db->quoteIdentifier('key');
+                        $clusterUuidParam = Database::binary(Uuid::fromString($clusterUuid)->getBytes(), $db);
 
                         $db->delete((new KConfig())->getTableName(), [
-                            'cluster_uuid = ?'         => Uuid::fromString($clusterUuid)->getBytes(),
+                            'cluster_uuid = ?'         => $clusterUuidParam,
                             sprintf('%s IN (?)', $key) => array_keys($values),
                             'locked = ?'               => 'n'
                         ]);
@@ -123,7 +124,7 @@ class ConfigController extends Controller
                             }
 
                             $db->insert((new KConfig())->getTableName(), [
-                                'cluster_uuid' => Uuid::fromString($clusterUuid)->getBytes(),
+                                'cluster_uuid' => $clusterUuidParam,
                                 $key           => $k,
                                 'value'        => $v
                             ]);
@@ -141,7 +142,7 @@ class ConfigController extends Controller
                 } catch (Throwable $e) {
                     if (isset($password)) {
                         Database::connection()->delete((new KConfig())->getTableName(), [
-                            'cluster_uuid = ?' => Uuid::fromString($clusterUuid)->getBytes(),
+                            'cluster_uuid = ?' => Database::binary(Uuid::fromString($clusterUuid)->getBytes()),
                             sprintf('%s = ?', Database::connection()->quoteIdentifier('key'))
                                                => KConfig::NOTIFICATIONS_PASSWORD,
                             'locked = ?'       => 'n',
@@ -188,9 +189,10 @@ class ConfigController extends Controller
                 try {
                     Database::connection()->transaction(function (Connection $db) use ($values, $clusterUuid) {
                         $key = $db->quoteIdentifier('key');
+                        $clusterUuidParam = Database::binary(Uuid::fromString($clusterUuid)->getBytes(), $db);
 
                         $db->delete((new KConfig())->getTableName(), [
-                            'cluster_uuid = ?'         => Uuid::fromString($clusterUuid)->getBytes(),
+                            'cluster_uuid = ?'         => $clusterUuidParam,
                             sprintf('%s IN (?)', $key) => array_keys($values),
                             'locked = ?'               => 'n'
                         ]);
@@ -201,7 +203,7 @@ class ConfigController extends Controller
                             }
 
                             $db->insert((new KConfig())->getTableName(), [
-                                'cluster_uuid' => Uuid::fromString($clusterUuid)->getBytes(),
+                                'cluster_uuid' => $clusterUuidParam,
                                 $key           => $k,
                                 'value'        => $v
                             ]);

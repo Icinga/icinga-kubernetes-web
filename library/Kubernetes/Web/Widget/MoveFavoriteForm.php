@@ -8,11 +8,11 @@ namespace Icinga\Module\Kubernetes\Web\Widget;
 use Icinga\Application\Logger;
 use Icinga\Exception\Http\HttpNotFoundException;
 use Icinga\Module\Kubernetes\Common\Auth;
+use Icinga\Module\Kubernetes\Common\Database;
 use Icinga\Module\Kubernetes\Model\Favorite;
 use ipl\Html\Form;
 use ipl\Sql\Connection;
 use ipl\Sql\Expression;
-use ipl\Sql\Select;
 use ipl\Stdlib\Filter;
 use ipl\Web\Common\CsrfCounterMeasure;
 use LogicException;
@@ -86,48 +86,48 @@ class MoveFavoriteForm extends Form
             $this->db->update(
                 'favorite',
                 ['priority' => null],
-                ['resource_uuid = ?' => $favoriteUuid, 'username = ?' => $username]
+                ['resource_uuid = ?' => Database::binary($favoriteUuid, $this->db), 'username = ?' => $username]
             );
 
             // Update the priorities of the favorites that are affected by the move
             if ($newPriority < $favorite->priority) {
-                $affectedFavorites = $this->db->select(
-                    (new Select())
-                        ->columns('resource_uuid')
-                        ->from('favorite')
-                        ->where([
-                            'kind = ?'      => $favorite->kind,
-                            'username = ?'  => $username,
-                            'priority >= ?' => $newPriority,
-                            'priority < ?'  => $favorite->priority
-                        ])
-                        ->orderBy('priority', SORT_DESC)
-                );
+                $affectedFavorites = Favorite::on($this->db)
+                    ->columns('resource_uuid')
+                    ->filter(Filter::all(
+                        Filter::equal('kind', $favorite->kind),
+                        Filter::equal('username', $username),
+                        Filter::greaterThanOrEqual('priority', $newPriority),
+                        Filter::lessThan('priority', $favorite->priority)
+                    ))
+                    ->orderBy('priority', SORT_DESC);
                 foreach ($affectedFavorites as $affectedFavorite) {
                     $this->db->update(
                         'favorite',
                         ['priority' => new Expression('priority + 1')],
-                        ['resource_uuid = ?' => $affectedFavorite->resource_uuid, 'username = ?' => $username]
+                        [
+                            'resource_uuid = ?' => Database::binary($affectedFavorite->resource_uuid, $this->db),
+                            'username = ?'      => $username,
+                        ]
                     );
                 }
             } elseif ($newPriority > $favorite->priority) {
-                $affectedFavorites = $this->db->select(
-                    (new Select())
-                        ->columns('resource_uuid')
-                        ->from('favorite')
-                        ->where([
-                            'kind = ?'      => $favorite->kind,
-                            'username = ?'  => $username,
-                            'priority > ?'  => $favorite->priority,
-                            'priority <= ?' => $newPriority
-                        ])
-                        ->orderBy('priority ASC')
-                );
+                $affectedFavorites = Favorite::on($this->db)
+                    ->columns('resource_uuid')
+                    ->filter(Filter::all(
+                        Filter::equal('kind', $favorite->kind),
+                        Filter::equal('username', $username),
+                        Filter::greaterThan('priority', $favorite->priority),
+                        Filter::lessThanOrEqual('priority', $newPriority)
+                    ))
+                    ->orderBy('priority', SORT_ASC);
                 foreach ($affectedFavorites as $affectedFavorite) {
                     $this->db->update(
                         'favorite',
                         ['priority' => new Expression('priority - 1')],
-                        ['resource_uuid = ?' => $affectedFavorite->resource_uuid, 'username = ?' => $username]
+                        [
+                            'resource_uuid = ?' => Database::binary($affectedFavorite->resource_uuid, $this->db),
+                            'username = ?'      => $username,
+                        ]
                     );
                 }
             }
@@ -136,7 +136,7 @@ class MoveFavoriteForm extends Form
             $this->db->update(
                 'favorite',
                 ['priority' => $newPriority],
-                ['resource_uuid = ?' => $favoriteUuid, 'username = ?' => $username]
+                ['resource_uuid = ?' => Database::binary($favoriteUuid, $this->db), 'username = ?' => $username]
             );
 
             if ($transactionStarted) {

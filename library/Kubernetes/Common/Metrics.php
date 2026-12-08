@@ -180,7 +180,7 @@ class Metrics
 
         foreach ($categories as $category) {
             $rs = Database::connection()->YieldAll(
-                $queryFunction($uuid, $category),
+                $queryFunction(Database::binary($uuid), $category),
                 PDO::FETCH_ASSOC
             );
 
@@ -396,7 +396,7 @@ class Metrics
 
         foreach ($categories as $category) {
             $rows = Database::connection()->YieldAll(
-                $queryFunction($startDataTime, $uuid, $category),
+                $queryFunction($startDataTime, Database::binary($uuid), $category),
                 PDO::FETCH_ASSOC
             );
 
