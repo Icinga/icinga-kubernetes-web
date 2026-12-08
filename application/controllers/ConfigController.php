@@ -126,7 +126,8 @@ class ConfigController extends Controller
                             $db->insert((new KConfig())->getTableName(), [
                                 'cluster_uuid' => $clusterUuidParam,
                                 $key           => $k,
-                                'value'        => $v
+                                'value'        => $v,
+                                'locked'       => 'n',
                             ]);
                         }
                     });
@@ -205,7 +206,8 @@ class ConfigController extends Controller
                             $db->insert((new KConfig())->getTableName(), [
                                 'cluster_uuid' => $clusterUuidParam,
                                 $key           => $k,
-                                'value'        => $v
+                                'value'        => $v,
+                                'locked'       => 'n',
                             ]);
                         }
                     });
