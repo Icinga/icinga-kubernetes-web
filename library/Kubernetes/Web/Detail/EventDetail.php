@@ -84,7 +84,7 @@ class EventDetail extends BaseHtmlElement
         }
 
         if (Auth::getInstance()->canShowYaml()) {
-            new Yaml($this->event->yaml);
+            $this->addHtml(new Yaml($this->event->yaml));
         }
     }
 }
