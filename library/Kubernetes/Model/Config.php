@@ -18,6 +18,9 @@ use ipl\Orm\Model;
  */
 class Config extends Model
 {
+    /** @var int Maximum number of characters in the config.value column */
+    public const MAX_VALUE_LENGTH = 255;
+
     public const DEFAULT_NOTIFICATIONS_NAME = 'Icinga for Kubernetes';
 
     public const DEFAULT_NOTIFICATIONS_TYPE = 'kubernetes';
