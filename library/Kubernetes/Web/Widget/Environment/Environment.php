@@ -5,6 +5,7 @@
 
 namespace Icinga\Module\Kubernetes\Web\Widget\Environment;
 
+use Icinga\Module\Kubernetes\Common\Auth;
 use Icinga\Module\Kubernetes\Common\Factory;
 use Icinga\Module\Kubernetes\Model\CronJob;
 use Icinga\Module\Kubernetes\Model\DaemonSet;
@@ -65,6 +66,9 @@ class Environment extends BaseHtmlElement
         $parents = $this->getParentsAndChildrenKind()['parents'];
         $children = $this->getParentsAndChildrenKind()['children'];
 
+        $this->parents = $this->applyRestrictions($this->parents);
+        $this->children = $this->applyRestrictions($this->children);
+
         if ($this->parents !== null) {
             $parentList = $this->createNodeList(true);
             $svgParentList = new HtmlElement(
@@ -118,6 +122,29 @@ class Environment extends BaseHtmlElement
             ),
             $svgChildrenList
         );
+    }
+
+    /**
+     * Restrict the given query to the resources the user may see
+     *
+     * @param ?Query $query
+     *
+     * @return ?Query The restricted query, or null if the query's kind has no
+     *   permission or the user may not list it
+     */
+    private function applyRestrictions(?Query $query): ?Query
+    {
+        if ($query === null) {
+            return null;
+        }
+
+        $kind = Factory::getKindFromModel($query->getModel());
+
+        if (! isset(Auth::PERMISSIONS[$kind]) || ! Auth::getInstance()->canList($kind)) {
+            return null;
+        }
+
+        return Auth::getInstance()->withRestrictions(Auth::PERMISSIONS[$kind], $query);
     }
 
     /**
