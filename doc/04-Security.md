@@ -66,6 +66,7 @@ Allowed columns are:
 
 * annotation.name
 * annotation.value
+* cluster_uuid
 * label.name
 * label.value
 * namespace
@@ -73,8 +74,11 @@ Allowed columns are:
 
 > **Note:**
 >
-> Nodes, namespaces and persistent volumes do not belong to a namespace, therefore only the name is available for
-> filtering.
+> Nodes, namespaces and persistent volumes do not belong to a namespace. For nodes and persistent volumes, conditions
+> on `namespace` are ignored. For namespaces, they match the name of the namespace.
+
+Use `cluster_uuid` to limit a role to the resources of specific clusters in a multi-cluster setup,
+e.g. `cluster_uuid=8c5b1c46-7e4a-4b1e-9a3e-2f6d0c1b7a90`.
 
 ## Restricted Permissions:
 
