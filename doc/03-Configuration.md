@@ -16,3 +16,22 @@ Connection configuration for the database to which Icinga for Kubernetes synchro
 
 2. Configure the resource you just created as the database connection for the Icinga for Kubernetes Web module using the
    `Configuration → Modules → kubernetes → Database` menu.
+
+## Prometheus Configuration
+
+Icinga for Kubernetes synchronizes metrics from Prometheus, which Icinga for Kubernetes Web shows in charts.
+The Prometheus server is configured per cluster via the `Configuration → Modules → kubernetes → Prometheus` menu:
+
+1. Select the cluster.
+
+2. Enter the URL of the Prometheus server that collects metrics from the cluster, e.g. `http://localhost:9090`.
+
+3. Check `Insecure` to skip the verification of the server's TLS certificate, e.g. for a self-signed certificate.
+
+4. Select the authentication: `None` (default), `Username and Password` or `Bearer Token`.
+
+If no URL is set, Icinga for Kubernetes looks for Prometheus in the `monitoring` namespace.
+Settings made in the
+[Icinga for Kubernetes configuration](https://icinga.com/docs/icinga-kubernetes/latest/doc/03-Configuration/#prometheus-configuration)
+take precedence and cannot be changed here.
+A bearer token file can only be set there, e.g. to use the token of a Kubernetes service account.
