@@ -6,7 +6,7 @@ Make sure you use `kubernetes` as the module name. The following requirements mu
 
 ## Requirements
 
-* [Icinga for Kubernetes](https://github.com/Icinga/icinga-kubernetes)
+* [Icinga for Kubernetes](https://github.com/Icinga/icinga-kubernetes) (≥0.5.0)
 * [Icinga Web 2](https://github.com/Icinga/icingaweb2) (≥2.14.0)
 * [Icinga PHP Library (ipl)](https://github.com/Icinga/icinga-php-library) (≥1.2.0)
 * [Icinga PHP Thirdparty](https://github.com/Icinga/icinga-php-thirdparty) (≥1.1.0)
