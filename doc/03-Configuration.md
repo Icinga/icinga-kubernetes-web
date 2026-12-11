@@ -41,7 +41,7 @@ A bearer token file can only be set there, e.g. to use the token of a Kubernetes
 Icinga for Kubernetes sends the state changes of nodes, pods, deployments, replica sets, stateful sets and daemon sets
 as events to [Icinga Notifications](https://icinga.com/docs/icinga-notifications),
 which opens an incident when a resource becomes unhealthy and closes it once the resource recovers, or within an hour after it is deleted.
-If the Icinga Notifications Web module is installed, the source is configured per cluster via the
+If the Icinga Notifications Web module (≥1.0.0) is installed, the source is configured per cluster via the
 `Configuration → Modules → kubernetes → Notifications` menu:
 
 1. Select the cluster.

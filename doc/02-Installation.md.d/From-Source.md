@@ -11,5 +11,7 @@ Make sure you use `kubernetes` as the module name. The following requirements mu
 * [Icinga PHP Library (ipl)](https://github.com/Icinga/icinga-php-library) (≥1.2.0)
 * [Icinga PHP Thirdparty](https://github.com/Icinga/icinga-php-thirdparty) (≥1.1.0)
 * PHP extension `pdo_mysql` for MySQL and MariaDB, or `pdo_pgsql` for PostgreSQL
+* [Icinga Notifications Web](https://github.com/Icinga/icinga-notifications-web) (≥1.0.0), only to
+  [configure notifications](../03-Configuration.md#notifications-configuration)
 
 <!-- {% include "02-Installation.md" %} -->
