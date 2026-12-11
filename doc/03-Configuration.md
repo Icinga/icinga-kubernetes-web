@@ -56,3 +56,23 @@ a generated password. Icinga for Kubernetes reads this configuration from the da
 Settings made in the
 [Icinga for Kubernetes configuration](https://icinga.com/docs/icinga-kubernetes/latest/doc/03-Configuration/#icinga-notifications-configuration)
 take precedence and cannot be changed here.
+
+### Event Rules
+
+Event rules in Icinga Notifications decide which events notify whom.
+The filter of an event rule for an Icinga for Kubernetes source can use the following columns:
+
+| Column                 | Description                                                                                                        |
+|------------------------|--------------------------------------------------------------------------------------------------------------------|
+| `object.kind`          | Kind of the resource: `node`, `pod`, `deployment`, `replica_set`, `stateful_set` or `daemon_set`.                  |
+| `object.name`          | Name of the resource.                                                                                              |
+| `object.namespace`     | Namespace of the resource. Nodes do not belong to a namespace.                                                     |
+| `object.labels.<name>` | Value of the label `<name>` of the resource.                                                                       |
+| `owner.kind`           | Kind of an owner of the resource, e.g. `deployment`, `replica_set`, `stateful_set`, `daemon_set`, `job` or `node`. |
+| `owner.name`           | Name of an owner of the resource.                                                                                  |
+| `node.name`            | Name of the node a pod runs on, or of the node itself.                                                             |
+| `cluster.name`         | Name of the cluster.                                                                                               |
+| `cluster.uuid`         | UUID of the cluster.                                                                                               |
+
+The suggested values and the resources linked in incidents respect the user's
+[permissions and restrictions](04-Security.md).
