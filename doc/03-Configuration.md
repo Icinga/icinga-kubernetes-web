@@ -35,3 +35,24 @@ Settings made in the
 [Icinga for Kubernetes configuration](https://icinga.com/docs/icinga-kubernetes/latest/doc/03-Configuration/#prometheus-configuration)
 take precedence and cannot be changed here.
 A bearer token file can only be set there, e.g. to use the token of a Kubernetes service account.
+
+## Notifications Configuration
+
+Icinga for Kubernetes sends the state changes of nodes, pods, deployments, replica sets, stateful sets and daemon sets
+as events to [Icinga Notifications](https://icinga.com/docs/icinga-notifications),
+which opens an incident when a resource becomes unhealthy and closes it once the resource recovers, or within an hour after it is deleted.
+If the Icinga Notifications Web module is installed, the source is configured per cluster via the
+`Configuration → Modules → kubernetes → Notifications` menu:
+
+1. Select the cluster.
+
+2. Enter the Icinga Notifications URL, e.g. `http://localhost:5680`. Leave it blank to turn off notifications.
+
+3. Enter the Icinga Web URL, which is pre-filled with the URL of this Icinga Web.
+   It is used to link each event to the resource in Icinga for Kubernetes Web.
+
+Saving the configuration creates a source for the cluster in Icinga Notifications, with the cluster UUID as username and
+a generated password. Icinga for Kubernetes reads this configuration from the database.
+Settings made in the
+[Icinga for Kubernetes configuration](https://icinga.com/docs/icinga-kubernetes/latest/doc/03-Configuration/#icinga-notifications-configuration)
+take precedence and cannot be changed here.
