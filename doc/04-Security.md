@@ -34,6 +34,7 @@ all in the **ListController**.
 | kubernetes/events/show                   | to show events                   |
 | kubernetes/ingresses/show                | to show ingresses                |
 | kubernetes/jobs/show                     | to show jobs                     |
+| kubernetes/namespaces/show               | to show namespaces               |
 | kubernetes/nodes/show                    | to show nodes                    |
 | kubernetes/persistent-volume-claims/show | to show persistent volume claims |
 | kubernetes/persistent-volumes/show       | to show persistent volumes       |

@@ -245,6 +245,11 @@ $this->providePermission(
 );
 
 $this->providePermission(
+    Auth::SHOW_NAMESPACES,
+    $this->translate('Allow to show namespaces')
+);
+
+$this->providePermission(
     Auth::SHOW_NODES,
     $this->translate('Allow to show nodes')
 );
