@@ -54,19 +54,16 @@
          * @return {string} The container's id
          */
         suspendAutoRefresh(item) {
-            const container = item.closest('.container');
-            container.dataset.suspendAutorefresh = '';
-
-            return container.id;
+            return Icinga.Kubernetes.disableAutorefresh(item, 'action-list').id;
         }
 
         /**
-         * Enable auto refresh on the given container
+         * Enable auto refresh on the given container if the action list suspended it
          *
          * @param {string} containerId
          */
         enableAutoRefresh(containerId) {
-            delete document.getElementById(containerId).dataset.suspendAutorefresh;
+            Icinga.Kubernetes.enableAutorefresh(document.getElementById(containerId), 'action-list');
         }
 
         onClick(event) {

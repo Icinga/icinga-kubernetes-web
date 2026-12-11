@@ -5,6 +5,71 @@
 
     "use strict";
 
+    /**
+     * Get the keys `data-suspend-autorefresh` of the given container holds
+     *
+     * @param {Element} container
+     *
+     * @return {string[]}
+     */
+    function getSuspendKeys(container) {
+        return (container.dataset.suspendAutorefresh || '').split(' ').filter(Boolean);
+    }
+
+    Icinga.Kubernetes = {
+        /**
+         * Suspend the auto-refresh of the given element's container on behalf of the given key
+         *
+         * Every suspender uses its own key, so it can only lift its own suspension and not one of others.
+         *
+         * @param {Element} element
+         * @param {string} key
+         *
+         * @return {?Element} The container
+         */
+        disableAutorefresh(element, key) {
+            const container = element.closest('.container');
+            if (container === null) {
+                return null;
+            }
+
+            const keys = getSuspendKeys(container);
+            if (! keys.includes(key)) {
+                keys.push(key);
+                container.dataset.suspendAutorefresh = keys.join(' ');
+            }
+
+            return container;
+        },
+
+        /**
+         * Lift the suspension of the auto-refresh of the given element's container held by the given key
+         *
+         * The auto-refresh is only enabled again once no key holds a suspension anymore.
+         *
+         * @param {Element} element
+         * @param {string} key
+         */
+        enableAutorefresh(element, key) {
+            const container = element.closest('.container');
+            if (container === null) {
+                return;
+            }
+
+            const keys = getSuspendKeys(container);
+            if (! keys.includes(key)) {
+                return;
+            }
+
+            const remaining = keys.filter(k => k !== key);
+            if (remaining.length > 0) {
+                container.dataset.suspendAutorefresh = remaining.join(' ');
+            } else {
+                delete container.dataset.suspendAutorefresh;
+            }
+        }
+    };
+
     class IcingaKubernetes extends Icinga.EventListener {
         constructor(icinga) {
             super(icinga);
@@ -23,6 +88,51 @@
             let doughnutCharts = event.target.querySelectorAll('.doughnut-chart');
             let doughnutChartStates = event.target.querySelectorAll('.doughnut-chart-states');
             let doughnutChartRequestLimits = event.target.querySelectorAll('.doughnut-chart-request-limit');
+
+            let _this = event.data.self;
+
+            // If the whole container or the logs were rendered, the new content replaced any logs the auto-refresh was
+            // suspended for, and new logs start unscrolled. Other partial renders leave the logs and their scroll as is.
+            if (event.target.matches('.container') || event.target.querySelector('.logs') !== null) {
+                Icinga.Kubernetes.enableAutorefresh(event.target, 'logs');
+            }
+
+            for (let logs of event.target.querySelectorAll('.logs > [data-logs-url]')) {
+                let focused = false;
+                let toggleAutorefresh = () => {
+                    // The container is looked up each time, as the logs move to another one if a column is moved
+                    if (focused || Math.abs(logs.scrollTop) >= 1) {
+                        Icinga.Kubernetes.disableAutorefresh(logs, 'logs');
+                    } else {
+                        // The next auto-refresh renders only the latest chunks again, which discards the older ones
+                        // loaded on scroll up. They have to be fetched again if the user scrolls up once more.
+                        Icinga.Kubernetes.enableAutorefresh(logs, 'logs');
+                    }
+                };
+
+                logs.addEventListener('focus', () => {
+                    focused = true;
+                    toggleAutorefresh();
+                });
+                logs.addEventListener('blur', () => {
+                    focused = false;
+                    toggleAutorefresh();
+                });
+
+                // Only load once when reaching the top, not on every scroll event while being there
+                let wasNearTop = false;
+                logs.addEventListener('scroll', () => {
+                    let nearTop = _this.isNearTop(logs);
+                    if (nearTop && ! wasNearTop) {
+                        _this.loadOlderLogs(logs);
+                    }
+
+                    wasNearTop = nearTop;
+                    toggleAutorefresh();
+                }, {passive: true});
+
+                _this.loadOlderLogs(logs);
+            }
 
             for (let lineChart of lineCharts) {
                 let labelTimestamps = lineChart.dataset.labels.split(', ');
@@ -321,6 +431,68 @@
                     }
                 );
             }
+        }
+
+        /**
+         * Whether the logs are scrolled near the top
+         *
+         * @param {HTMLElement} logs
+         *
+         * @returns {boolean}
+         */
+        isNearTop(logs) {
+            // A detached or hidden box has no dimensions and would always appear near the top, loading all chunks
+            if (! logs.isConnected || logs.clientHeight === 0) {
+                return false;
+            }
+
+            // scrollTop is 0 at the bottom and negative upwards due to column-reverse
+            return logs.scrollHeight - logs.clientHeight - Math.abs(logs.scrollTop) <= 200;
+        }
+
+        /**
+         * Prepend the previous log chunk if the user scrolled near the top or the logs don't fill the box yet
+         *
+         * The box uses column-reverse, so it stays anchored at the bottom and prepending doesn't move the view.
+         *
+         * @param {HTMLElement} logs
+         */
+        loadOlderLogs(logs) {
+            if (logs.dataset.loading || ! logs.dataset.logsBefore || ! this.isNearTop(logs)) {
+                return;
+            }
+
+            logs.dataset.loading = '';
+            let url = new URL(logs.dataset.logsUrl, window.location.origin);
+            url.searchParams.set('before', logs.dataset.logsBefore);
+
+            fetch(url, {headers: {'X-Requested-With': 'XMLHttpRequest'}})
+                .then(response => {
+                    if (! response.ok) {
+                        throw new Error(response.statusText);
+                    }
+
+                    let before = response.headers.get('X-Logs-Before');
+                    return response.text().then(text => {
+                        if (before) {
+                            logs.dataset.logsBefore = before;
+                        } else {
+                            delete logs.dataset.logsBefore;
+                        }
+
+                        if (text !== '') {
+                            logs.prepend(text);
+                        }
+                    });
+                })
+                .then(() => {
+                    delete logs.dataset.loading;
+                    this.loadOlderLogs(logs);
+                })
+                .catch(error => {
+                    delete logs.dataset.loading;
+                    console.error('Failed to load older logs:', error);
+                });
         }
     }
 

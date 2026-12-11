@@ -11,6 +11,7 @@ use ipl\Orm\Behavior\MillisecondTimestamp;
 use ipl\Orm\Behaviors;
 use ipl\Orm\Model;
 use ipl\Orm\Relations;
+use ipl\Sql\Expression;
 
 class ContainerLog extends Model
 {
@@ -24,13 +25,17 @@ class ContainerLog extends Model
         ]));
 
         $behaviors->add(new MillisecondTimestamp([
-            'last_update'
+            'chunk_start'
         ]));
     }
 
     public function createRelations(Relations $relations): void
     {
-        $relations->belongsTo('sidecar_container', SidecarContainer::class);
+        $relations->belongsTo('sidecar_container', SidecarContainer::class)
+            ->setCandidateKey('container_uuid');
+
+        $relations->belongsTo('init_container', InitContainer::class)
+            ->setCandidateKey('container_uuid');
 
         $relations->belongsTo('container', Container::class);
 
@@ -41,7 +46,8 @@ class ContainerLog extends Model
     {
         return [
             'last_update' => $this->translate('Last Update'),
-            'logs'        => $this->translate('Logs')
+            'chunk_start' => $this->translate('Chunk Start'),
+            'logs'        => $this->translate('Logs'),
         ];
     }
 
@@ -49,13 +55,14 @@ class ContainerLog extends Model
     {
         return [
             'last_update',
-            'logs'
+            'chunk_start',
+            'logs' => new Expression("IF(sealed = 'y', UNCOMPRESS(logs), logs)"),
         ];
     }
 
     public function getKeyName(): array
     {
-        return ['container_uuid', 'pod_uuid'];
+        return ['container_uuid', 'chunk_start'];
     }
 
     public function getTableName(): string
