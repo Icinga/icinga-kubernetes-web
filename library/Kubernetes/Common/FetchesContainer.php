@@ -13,7 +13,7 @@ use Ramsey\Uuid\Uuid;
 /**
  * Fetches the container of a controller, respecting the pod permission and restrictions
  *
- * The container model must have a `pod` relation to {@see Pod}.
+ * The container model must have a `pod_uuid` column referencing its {@see Pod}.
  */
 trait FetchesContainer
 {

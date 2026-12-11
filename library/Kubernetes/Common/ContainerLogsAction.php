@@ -5,12 +5,11 @@
 
 namespace Icinga\Module\Kubernetes\Common;
 
+use Icinga\Module\Kubernetes\Model\ContainerLog;
 use ipl\Stdlib\Filter;
 
 /**
  * Serves older log chunks of a container, which are loaded on scroll up
- *
- * The container model must have a `log` relation to {@see \Icinga\Module\Kubernetes\Model\ContainerLog}.
  */
 trait ContainerLogsAction
 {
@@ -35,7 +34,8 @@ trait ContainerLogsAction
 
         $container = $this->fetchContainer();
 
-        $log = $container->log
+        $log = ContainerLog::on(Database::connection())
+            ->filter(Filter::equal('container_uuid', $container->uuid))
             ->filter(Filter::lessThan('chunk_start', $before))
             ->orderBy('chunk_start', 'DESC')
             ->first();
