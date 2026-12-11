@@ -3,13 +3,6 @@
 
 ![Icinga for Kubernetes Web](res/icinga-kubernetes-web-installation.png)
 
-## Using Helm
-
-For deploying Icinga for Kubernetes and its dependencies within a Kubernetes cluster,
-the recommended approach is to use our
-[Helm charts](https://github.com/Icinga/helm-charts/tree/main/charts/icinga-stack) to
-deploy a ready-to-use Icinga stack.
-
 ## Installing via Package
 
 Though any of the Icinga for Kubernetes components can run either inside or outside Kubernetes clusters,
