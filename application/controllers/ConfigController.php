@@ -17,6 +17,7 @@ use Icinga\Module\Notifications\Integrations\V1\Source;
 use Icinga\Web\Notification;
 use Icinga\Web\Session;
 use Icinga\Web\Widget\Tabs;
+use ipl\Html\Form;
 use ipl\Sql\Connection;
 use ipl\Web\Url;
 use Ramsey\Uuid\Uuid;
@@ -196,7 +197,7 @@ class ConfigController extends Controller
                         ]);
 
                         foreach ($values as $k => $v) {
-                            if (empty($v)) {
+                            if (Form::isEmptyValue($v)) {
                                 continue;
                             }
 
