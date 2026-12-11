@@ -42,9 +42,6 @@ class Container extends Model
         $relations->hasMany('mount', ContainerMount::class)
             ->setForeignKey('container_uuid');
 
-        $relations->hasMany('log', ContainerLog::class)
-            ->setForeignKey('container_uuid');
-
         $relations->belongsTo('pod', Pod::class);
     }
 
