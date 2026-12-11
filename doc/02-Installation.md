@@ -28,6 +28,11 @@ install Icinga for Kubernetes Web.
 
 Before installing Icinga for Kubernetes Web, make sure you have installed
 [Icinga for Kubernetes](https://icinga.com/docs/icinga-kubernetes).
+
+Icinga for Kubernetes Web uses the same database as the Icinga for Kubernetes
+daemon. It supports MySQL (≥8.0), MariaDB (≥10.11), and PostgreSQL (≥18) with
+ICU support. PHP needs the `pdo_mysql` extension for MySQL and MariaDB, or the
+`pdo_pgsql` extension for PostgreSQL.
 <!-- {% else %} -->
 <!-- {% if not icingaDocs %} -->
 

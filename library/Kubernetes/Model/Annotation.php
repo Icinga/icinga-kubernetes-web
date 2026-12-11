@@ -5,6 +5,7 @@
 
 namespace Icinga\Module\Kubernetes\Model;
 
+use Icinga\Module\Kubernetes\Model\Behavior\BinaryString;
 use Icinga\Module\Kubernetes\Model\Behavior\Uuid;
 use ipl\I18n\Translation;
 use ipl\Orm\Behaviors;
@@ -20,6 +21,10 @@ class Annotation extends Model
         $behaviors->add(new Uuid([
             'uuid',
             'resource_uuid',
+        ]));
+
+        $behaviors->add(new BinaryString([
+            'value',
         ]));
     }
 

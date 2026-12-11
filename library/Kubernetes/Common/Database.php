@@ -35,6 +35,32 @@ abstract class Database
     }
 
     /**
+     * Get the given bytes as a query parameter for a binary column
+     *
+     * Use this for parameters of queries that bypass the binary model
+     * behaviors, such as {@see Select} conditions and inserts. PDO sends
+     * parameters as text, which PostgreSQL parses as bytea input for bytea
+     * columns. This therefore returns the bytea hex format for PostgreSQL
+     * connections. Other connections get the bytes unchanged.
+     *
+     * @param string $bytes
+     * @param ?Connection $db The connection that runs the query. Defaults to
+     *   {@see connection()}.
+     *
+     * @return string
+     */
+    public static function binary(string $bytes, ?Connection $db = null): string
+    {
+        $db ??= static::connection();
+
+        if ($db->getAdapter() instanceof Pgsql) {
+            return sprintf('\\x%s', bin2hex($bytes));
+        }
+
+        return $bytes;
+    }
+
+    /**
      * Get the database connection
      *
      * @throws ConfigurationError If the related resource configuration does not exist
