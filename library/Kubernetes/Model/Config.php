@@ -34,6 +34,14 @@ class Config extends Model
 
     public const PROMETHEUS_INSECURE = 'prometheus.insecure';
 
+    public const PROMETHEUS_TLS = 'prometheus.tls';
+
+    public const PROMETHEUS_CA = 'prometheus.ca';
+
+    public const PROMETHEUS_CERT = 'prometheus.cert';
+
+    public const PROMETHEUS_KEY = 'prometheus.key';
+
     public const PROMETHEUS_USERNAME = 'prometheus.username';
 
     public const PROMETHEUS_PASSWORD = 'prometheus.password';
