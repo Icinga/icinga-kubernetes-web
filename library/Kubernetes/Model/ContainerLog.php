@@ -5,13 +5,13 @@
 
 namespace Icinga\Module\Kubernetes\Model;
 
+use Icinga\Module\Kubernetes\Model\Behavior\Compressed;
 use Icinga\Module\Kubernetes\Model\Behavior\Uuid;
 use ipl\I18n\Translation;
 use ipl\Orm\Behavior\MillisecondTimestamp;
 use ipl\Orm\Behaviors;
 use ipl\Orm\Model;
 use ipl\Orm\Relations;
-use ipl\Sql\Expression;
 
 class ContainerLog extends Model
 {
@@ -27,6 +27,8 @@ class ContainerLog extends Model
         $behaviors->add(new MillisecondTimestamp([
             'chunk_start'
         ]));
+
+        $behaviors->add(new Compressed(['logs'], 'sealed'));
     }
 
     public function createRelations(Relations $relations): void
@@ -56,7 +58,8 @@ class ContainerLog extends Model
         return [
             'last_update',
             'chunk_start',
-            'logs' => new Expression("IF(sealed = 'y', UNCOMPRESS(logs), logs)"),
+            'logs',
+            'sealed',
         ];
     }
 
