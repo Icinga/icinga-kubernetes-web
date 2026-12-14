@@ -32,6 +32,7 @@ class ServiceEnvironment implements ValidHtml
         $parentsFilter = Filter::all();
         $parentsFilter->add(
             Filter::all(
+                Filter::equal('cluster_uuid', (string) Uuid::fromBytes($this->service->cluster_uuid)),
                 Filter::equal('namespace', $this->service->namespace),
                 Filter::equal('ingress.backend_service.service_name', $this->service->name)
             )

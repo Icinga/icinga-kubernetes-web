@@ -15,6 +15,7 @@ use ipl\Html\Text;
 use ipl\Html\ValidHtml;
 use ipl\I18n\Translation;
 use ipl\Stdlib\Filter;
+use Ramsey\Uuid\Uuid;
 
 class IngressEnvironment implements ValidHtml
 {
@@ -26,9 +27,6 @@ class IngressEnvironment implements ValidHtml
 
     public function render(): ValidHtml
     {
-        $services = Service::on(Database::connection())
-            ->filter(Filter::equal('namespace', $this->ingress->namespace));
-
         $filters = [];
         foreach ($this->ingress->backend_service as $backendService) {
             $filters[] = Filter::all(
@@ -37,8 +35,15 @@ class IngressEnvironment implements ValidHtml
             );
         }
 
-        $services
-            ->filter(Filter::any(...$filters))
+        // Ingress backends reference services by name only, which is unique only per namespace and cluster.
+        $childrenFilter = Filter::all(
+            Filter::equal('cluster_uuid', (string) Uuid::fromBytes($this->ingress->cluster_uuid)),
+            Filter::equal('namespace', $this->ingress->namespace),
+            Filter::any(...$filters)
+        );
+
+        $services = Service::on(Database::connection())
+            ->filter($childrenFilter)
             ->limit(3);
 
         return (new HtmlDocument())
@@ -48,7 +53,7 @@ class IngressEnvironment implements ValidHtml
                     new Attributes(['class' => 'environment-widget-title']),
                     new Text($this->translate('Environment'))
                 ),
-                new Environment($this->ingress, null, $services, null, Filter::any(...$filters))
+                new Environment($this->ingress, null, $services, null, $childrenFilter)
             );
     }
 }
