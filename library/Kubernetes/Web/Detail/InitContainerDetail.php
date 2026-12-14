@@ -6,7 +6,12 @@
 namespace Icinga\Module\Kubernetes\Web\Detail;
 
 use DateTime;
+use Icinga\Module\Kubernetes\Common\Auth;
+use Icinga\Module\Kubernetes\Common\Database;
+use Icinga\Module\Kubernetes\Common\Links;
+use Icinga\Module\Kubernetes\Model\ContainerLog;
 use Icinga\Module\Kubernetes\Model\InitContainer;
+use Icinga\Module\Kubernetes\Web\Widget\ContainerLogs;
 use Icinga\Module\Kubernetes\Web\Widget\Details;
 use Icinga\Module\Kubernetes\Web\Widget\DetailState;
 use Icinga\Module\Kubernetes\Web\Widget\IcingaStateReason\IcingaStateReason;
@@ -17,6 +22,7 @@ use ipl\Html\HtmlDocument;
 use ipl\Html\HtmlElement;
 use ipl\Html\Text;
 use ipl\I18n\Translation;
+use ipl\Stdlib\Filter;
 use ipl\Stdlib\Str;
 use ipl\Web\Widget\HorizontalKeyValue;
 use ipl\Web\Widget\Icon;
@@ -85,5 +91,13 @@ class InitContainerDetail extends BaseHtmlElement
                 $state->addHtml(new FormattedString('Unknown state %s', [$this->initContainer->state]));
         }
         $this->addHtml($state);
+
+        if (Auth::getInstance()->canShowContainerLogs()) {
+            $this->addHtml(new ContainerLogs(
+                ContainerLog::on(Database::connection())
+                    ->filter(Filter::equal('container_uuid', $this->initContainer->uuid)),
+                Links::initcontainerLogs($this->initContainer),
+            ));
+        }
     }
 }

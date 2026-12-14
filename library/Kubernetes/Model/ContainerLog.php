@@ -5,6 +5,7 @@
 
 namespace Icinga\Module\Kubernetes\Model;
 
+use Icinga\Module\Kubernetes\Model\Behavior\Compressed;
 use Icinga\Module\Kubernetes\Model\Behavior\Uuid;
 use ipl\I18n\Translation;
 use ipl\Orm\Behavior\MillisecondTimestamp;
@@ -24,13 +25,19 @@ class ContainerLog extends Model
         ]));
 
         $behaviors->add(new MillisecondTimestamp([
-            'last_update'
+            'chunk_start'
         ]));
+
+        $behaviors->add(new Compressed(['logs'], 'sealed'));
     }
 
     public function createRelations(Relations $relations): void
     {
-        $relations->belongsTo('sidecar_container', SidecarContainer::class);
+        $relations->belongsTo('sidecar_container', SidecarContainer::class)
+            ->setCandidateKey('container_uuid');
+
+        $relations->belongsTo('init_container', InitContainer::class)
+            ->setCandidateKey('container_uuid');
 
         $relations->belongsTo('container', Container::class);
 
@@ -41,7 +48,8 @@ class ContainerLog extends Model
     {
         return [
             'last_update' => $this->translate('Last Update'),
-            'logs'        => $this->translate('Logs')
+            'chunk_start' => $this->translate('Chunk Start'),
+            'logs'        => $this->translate('Logs'),
         ];
     }
 
@@ -49,13 +57,15 @@ class ContainerLog extends Model
     {
         return [
             'last_update',
-            'logs'
+            'chunk_start',
+            'logs',
+            'sealed',
         ];
     }
 
     public function getKeyName(): array
     {
-        return ['container_uuid', 'pod_uuid'];
+        return ['container_uuid', 'chunk_start'];
     }
 
     public function getTableName(): string
