@@ -5,11 +5,11 @@
 
 namespace Icinga\Module\Kubernetes\Forms;
 
+use Icinga\Module\Kubernetes\Common\ClusterOptions;
 use Icinga\Module\Kubernetes\Common\Database;
 use Icinga\Module\Kubernetes\Common\PrometheusAuthMethod;
 use Icinga\Module\Kubernetes\Model\Cluster;
 use Icinga\Module\Kubernetes\Model\Config as KConfig;
-use Icinga\Module\Kubernetes\Web\Widget\ClusterForm;
 use ipl\Html\FormElement\PasswordElement;
 use ipl\Stdlib\Filter;
 use ipl\Web\Common\CalloutType;
@@ -20,6 +20,8 @@ use Ramsey\Uuid\Uuid;
 
 class PrometheusConfigForm extends CompatForm
 {
+    use ClusterOptions;
+
     /** @var string Name of the form-only element that selects the authentication method */
     protected const AUTH_METHOD = 'auth_method';
 
@@ -154,7 +156,7 @@ class PrometheusConfigForm extends CompatForm
                 'required' => true,
                 'class'    => 'autosubmit',
                 'label'    => $this->translate('Cluster'),
-                'options'  => iterator_to_array(ClusterForm::yieldClusters()),
+                'options'  => static::fetchClusters(),
                 'value'    => $clusterUuid,
                 'ignore'   => true
             ],

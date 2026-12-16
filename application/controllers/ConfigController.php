@@ -7,6 +7,7 @@ namespace Icinga\Module\Kubernetes\Controllers;
 
 use Icinga\Application\Config;
 use Icinga\Application\Logger;
+use Icinga\Module\Kubernetes\Common\ClusterOptions;
 use Icinga\Module\Kubernetes\Common\Database;
 use Icinga\Module\Kubernetes\Forms\DatabaseConfigForm;
 use Icinga\Module\Kubernetes\Forms\NotificationsConfigForm;
@@ -15,7 +16,6 @@ use Icinga\Module\Kubernetes\Model\Config as KConfig;
 use Icinga\Module\Kubernetes\Web\Controller\Controller;
 use Icinga\Module\Notifications\Integrations\V1\Source;
 use Icinga\Web\Notification;
-use Icinga\Web\Session;
 use Icinga\Web\Widget\Tabs;
 use ipl\Sql\Connection;
 use ipl\Web\Url;
@@ -24,6 +24,8 @@ use Throwable;
 
 class ConfigController extends Controller
 {
+    use ClusterOptions;
+
     protected bool $disableDefaultAutoRefresh = true;
 
     public function init()
@@ -56,11 +58,7 @@ class ConfigController extends Controller
 
         $form = (new NotificationsConfigForm())
             ->populate([
-                'cluster_uuid' =>
-                    $this->getRequest()->get('cluster_uuid') ??
-                    Session::getSession()
-                        ->getNamespace('kubernetes')
-                        ->get('cluster_uuid')
+                'cluster_uuid' => $this->getRequest()->get('cluster_uuid') ?? $this->getPreferredCluster(),
             ])
             ->on(NotificationsConfigForm::ON_SUBMIT, function (NotificationsConfigForm $form) {
                 if ($form->isLocked()) {
@@ -171,11 +169,7 @@ class ConfigController extends Controller
     {
         $form = (new PrometheusConfigForm())
             ->populate([
-                'cluster_uuid' =>
-                    $this->getRequest()->get('cluster_uuid') ??
-                    Session::getSession()
-                        ->getNamespace('kubernetes')
-                        ->get('cluster_uuid')
+                'cluster_uuid' => $this->getRequest()->get('cluster_uuid') ?? $this->getPreferredCluster(),
             ])
             ->on(PrometheusConfigForm::ON_SUBMIT, function (PrometheusConfigForm $form) {
                 if ($form->isLocked()) {
@@ -225,6 +219,20 @@ class ConfigController extends Controller
         $this->mergeTabs($this->Module()->getConfigTabs()->activate('prometheus'));
 
         $this->addContent($form);
+    }
+
+    /**
+     * Get the user's preferred cluster, or null if there is none or it no longer exists
+     *
+     * @return ?string
+     */
+    protected function getPreferredCluster(): ?string
+    {
+        $clusterUuid = $this->Auth()->getUser()->getPreferences()->getValue('kubernetes', 'cluster');
+
+        return is_string($clusterUuid) && isset(static::fetchClusters()[$clusterUuid])
+            ? $clusterUuid
+            : null;
     }
 
     /**
